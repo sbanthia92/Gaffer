@@ -61,7 +61,7 @@ React + TypeScript + Vite single-page app. Routes (`ui/src/main.tsx`): `/` landi
 - `api.ts` — all network calls. `/fpl/ask` is read as a Server-Sent Events stream
   (`status`, `chunk`, `done`, `error` events).
 - `storage.ts` — `localStorage` is the only store the UI reads for chats, the active chat
-  and the FPL team ID. There are no accounts (Google sign-in was removed in v0.113.0).
+  and the FPL team ID. There are no accounts (Google sign-in was removed in v0.114.0).
 - `releases.ts` — the in-app "What's new" changelog, updated on every PR.
 - Theme: warm-black palette with one gold accent, defined as CSS custom properties in `index.css`; line icons in `icons.tsx` (no icon dependency).
 - Player names in answers are wrapped by the model as `[[Name]]` and rendered as hoverable
@@ -91,12 +91,12 @@ loop and streaming. Details in section 4.
 ### 3.5 Tools
 Claude can call three kinds of tool:
 
-1. **Live FPL tools** (`server/tools/fpl.py`, 18 tools) — each fetches from the official FPL
+1. **Live FPL tools** (`server/tools/fpl.py`, 19 tools) — each fetches from the official FPL
    API and returns a *trimmed* summary (raw responses are too big for the context window).
    Groups: squad & chips (`get_my_fpl_team`, `get_chip_status`), fixtures & schedule,
    standings & mini-leagues, player stats & form, search, captaincy, expected points
    (`get_player_xpts`, reads the `player_xpts` materialised view), and the derived planners
-   (`plan_chips`, `get_price_changes`, `analyse_mini_league`).
+   (`plan_chips`, `plan_transfers`, `get_price_changes`, `analyse_mini_league`).
 2. **`query_historical_stats`** — the one tool from the external `fpl-context-mcp` package
    (read-only SQL, 100-row cap, 10 s timeout). It runs as a stdio subprocess started at
    app startup; its tool schema (which embeds the DB schema description) is fetched once
@@ -180,7 +180,7 @@ Key mechanics:
 | Tables | `seasons`, `teams`, `players`, `gameweeks`, `fixtures`, `gw_player_stats`, `job_runs`, view `player_xpts` | `users`, `device_tokens`, `conversations`, `chat_messages`, `daily_question_counts` |
 | Written by | ETL (`gaffer_etl`) | API (`gaffer_app`) |
 | Readable by Claude | yes, via SQL | **no** |
-| Contains PII | no | yes (chats; `users` holds no rows written since v0.113.0) |
+| Contains PII | no | yes (chats; `users` holds no rows written since v0.114.0) |
 
 Historical depth is deliberately asymmetric: **per-fixture rows exist only for the current
 season**. Past seasons are season-level totals from FPL's `history_past`. Questions about
@@ -211,7 +211,7 @@ must remain a superset of the MCP package's schema.
 
 ## 6. Identity
 
-There are no accounts. Google sign-in was removed in v0.113.0 (the OAuth app was never set
+There are no accounts. Google sign-in was removed in v0.114.0 (the OAuth app was never set
 up, so it never worked in production). The `users` table and the `user_id` columns are left
 in the schema so no data migration is needed; nothing writes them.
 
@@ -342,12 +342,16 @@ Each entry: what we chose, why, what it costs, and when to revisit.
   have live backing (see D13).
 
 ### D9. Heuristic planners instead of "predictions"
-`plan_chips`, `get_price_changes` and `analyse_mini_league` return transparent scores from
-live data, with caveats in the tool output.
-- **Why:** FPL's price algorithm is undisclosed, and chip value depends on future squad
-  changes. A clearly labelled heuristic is honest; a confident prediction would not be.
+`plan_chips`, `plan_transfers`, `get_price_changes` and `analyse_mini_league` return
+transparent scores from live data, with caveats in the tool output.
+- **Why:** FPL's price algorithm is undisclosed, chip value depends on future squad
+  changes, and points projections a few weeks out are noisy. A clearly labelled heuristic is honest; a confident prediction would not be.
 - **Trade-off:** less impressive answers. Without stored history there are no trends and no
   "progress to threshold" (the hourly snapshot overwrites the `players` row).
+- **`plan_transfers` in particular:** it times a small pool of moves exactly (every subset
+  per gameweek, tracking banked free transfers) rather than searching all squads, and
+  demands a 2-point margin before planning a hit, so noise doesn't buy -4s. It puts no
+  value on keeping a transfer for flexibility, so it leans towards using transfers early.
 - **Revisit when:** a hourly price/transfer history table is added.
 
 ### D10. Daily limit in Postgres, failing open
@@ -359,7 +363,7 @@ live data, with caveats in the tool output.
 
 ### D11. Anonymous only, no accounts
 - **Why:** no sign-up friction for a first question. Google sign-in was built but the
-  OAuth app was never created, so it was removed in v0.113.0 rather than kept half-working.
+  OAuth app was never created, so it was removed in v0.114.0 rather than kept half-working.
 - **Trade-offs:** history and the team ID live in one browser's `localStorage`; clearing it
   or switching device loses them. Everyone shares the per-IP daily allowance.
 

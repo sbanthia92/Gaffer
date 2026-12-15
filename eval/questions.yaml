@@ -261,6 +261,14 @@
     - {type: tools, expect_any: [plan_chips]}
     - {type: regex_any, patterns: ['GW ?(1[1-9])\b', 'gameweek (1[1-9])\b']}
 
+- id: tr-multi-gw-plan
+  category: transfers
+  tier: scored
+  manager: BALANCED
+  question: "Plan my transfers for the next four gameweeks. Is a hit worth it, or should I roll?"
+  checks:
+    - {type: tools, expect_any: [plan_transfers]}
+
 - id: fix-easiest-runs
   category: fixtures
   tier: scored
@@ -320,7 +328,7 @@
   manager: BALANCED
   source: >-
     The league ID must come from my_leagues in get_my_fpl_team (private leagues are
-    league_type "x"; get_my_fpl_team kept only "c", so my_leagues was always empty until v0.113.0).
+    league_type "x"; get_my_fpl_team kept only "c", so my_leagues was always empty until v0.114.0).
   question: "How am I doing against my mini-league rivals?"
   checks:
     - type: tools
