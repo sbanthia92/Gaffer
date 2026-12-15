@@ -261,6 +261,14 @@
     - {type: tools, expect_any: [plan_chips]}
     - {type: regex_any, patterns: ['GW ?(1[1-9])\b', 'gameweek (1[1-9])\b']}
 
+- id: tr-multi-gw-plan
+  category: transfers
+  tier: scored
+  manager: BALANCED
+  question: "Plan my transfers for the next four gameweeks. Is a hit worth it, or should I roll?"
+  checks:
+    - {type: tools, expect_any: [plan_transfers]}
+
 - id: fix-easiest-runs
   category: fixtures
   tier: scored

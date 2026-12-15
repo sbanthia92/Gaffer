@@ -29,7 +29,7 @@ tool wiring (`server/main.py`), the `fpl-context-mcp` or `anthropic` version, th
 schema, or the ETL. Not for UI, infra or docs changes.
 
 **Cost:** each question is a full agent run (3–4 model calls of 15–25k input tokens
-each), roughly $0.15–0.35 on Sonnet 4.6 — about $5–12 for the 33 questions, plus
+each), roughly $0.15–0.35 on Sonnet 4.6 — about $5–12 for the 34 questions, plus
 cents for the extraction model. The summary reports the real figure.
 
 ## How it works
@@ -76,7 +76,7 @@ its own PR. Scores from different snapshots are not comparable.
 
 ### How the questions were chosen
 
-`questions.yaml` holds 33 questions (+3 in `questions_holdout.yaml`):
+`questions.yaml` holds 34 questions (+3 in `questions_holdout.yaml`):
 
 - **Known failures first** — every answer-affecting bug in `CHANGELOG.md` became a
   question: stale "promoted" clubs, a 4th player from one club, fixtures from memory,

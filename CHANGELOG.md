@@ -2,6 +2,16 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.112.0] — 2026-12-15
+
+### Added
+- **Multi-gameweek transfer planner (`plan_transfers` tool).** Answers "plan my next few gameweeks", "roll or use my transfer?" and "is a hit worth it?", which until now the model had to work out by hand from separate tools. For the next 2–8 gameweeks (default 5) it projects each player's points per gameweek ((points-per-game + form) / 2 × fixture ease, so doubles count twice and blanks score 0, × availability), scores every like-for-like swap the user can afford (selling price + bank, 3-per-club), keeps the best five non-overlapping ones, then tries every way of timing them across the gameweeks while tracking free transfers (+1 a week, max 5 banked). It returns a week-by-week plan (transfers or roll, hit cost), the net projected gain, other options, and the horizon's blanks and doubles.
+  - Free transfers are replayed from the manager's public GW history (`_estimate_free_transfers`; Wildcard and Free Hit weeks keep the count). Transfers already made for the next deadline aren't public, so the model is told it's an estimate and the user can pass the real number.
+  - Guards against noise-driven churn: a hit is only planned when it clears its 4 points by 2 more, a move must project at least 2 points, fit players on form 8+ are never sold (the prompt's FORM RESPECT rule), bench players count at 30% (a bench keeper at 0), and targets must be fit with 40% of possible minutes.
+  - Heuristic, not a prediction: the tool tells the model to check planned targets with `get_player_xpts` and `get_team_all_fixtures`.
+- `get_my_fpl_team` squad entries now carry the FPL player `id`, so the planner can match picks to live data without matching names.
+- Eval question `tr-multi-gw-plan` (scored): a multi-week planning question must call `plan_transfers`.
+
 ## [0.111.0] — 2026-11-20
 
 ### Added

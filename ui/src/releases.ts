@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.112.0",
+    date: "15 Dec 2026",
+    added: [
+      "Transfer planner: ask Gaffer to plan your next few gameweeks and it maps out which transfers to make each week, when to roll a free transfer, and whether a points hit is worth it, using your budget, free transfers and fixtures.",
+    ],
+  },
+  {
     version: "0.111.0",
     date: "20 Nov 2026",
     added: [
