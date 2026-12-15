@@ -8,6 +8,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.115.0",
+    date: "15 Dec 2026",
+    added: [
+      "The home page now lists more of what Gaffer can do: mini-league rivals, the transfer planner, the chip planner, price-change watch and expected points.",
+    ],
+    changed: [
+      "Corrected the home page: FPL data is refreshed hourly (it said \"never stale\"), and the example answers' figures were re-checked against FPL data from gameweek 10.",
+    ],
+  },
+  {
     version: "0.114.0",
     date: "15 Dec 2026",
     changed: [

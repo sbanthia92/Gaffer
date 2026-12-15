@@ -7,8 +7,9 @@ import { loadFplTeamId, loadSessions, saveFplTeamId } from "./storage";
 import { submitContact } from "./api";
 import "./Landing.css";
 
-// Illustrative answers. Every figure comes from the live FPL API as of GW10 of the current
-// season (checked 2026-11-13), so refresh them if players move or the numbers go stale.
+// Illustrative answers. Every figure matches the FPL API as of GW10 of the current season, as
+// recorded in eval/snapshots/2026-27-gw10 (2026-11-20). Re-check them against a newer snapshot
+// when players move or the numbers go stale.
 const EXAMPLE_NOTE = "Example answer · figures from GW10";
 
 const FEATURES = [
@@ -16,7 +17,7 @@ const FEATURES = [
     id: "live-data",
     icon: "zap",
     title: "Live data",
-    desc: "Real-time fixtures, standings, player prices, ownership, and form pulled from the FPL API. Every answer is backed by data from the current gameweek — never stale.",
+    desc: "Fixtures, standings, player prices, ownership, and form from the official FPL API, refreshed hourly. Every answer is backed by data from the current gameweek.",
     chat: [
       { role: "user", text: "Preview Newcastle vs Arsenal this weekend" },
       { role: "assistant", text: `**VERDICT: Lean Arsenal, even away.**\n\n**DATA:**\n• Arsenal last 5: W5 D0 L0, 7 scored / 1 conceded, 4 clean sheets\n• Newcastle last 5: W1 D1 L3, 4 scored / 7 conceded\n• League position: Arsenal 1st, Newcastle 12th\n• Fixture FDR: NEW 4 vs ARS 3 (lower is easier)\n\n**REASONING:** Arsenal have won all five of their recent games and barely conceded, while Newcastle have lost three of five. Raya and Gabriel are the clean-sheet picks.`, truncated: true },
@@ -29,7 +30,7 @@ const FEATURES = [
     desc: "Claude analyses your question, pulls the relevant data, and delivers a clear VERDICT with full reasoning — not just a data dump. It thinks like an experienced FPL manager.",
     chat: [
       { role: "user", text: "Should I captain Haaland or Isak this GW?" },
-      { role: "assistant", text: `**VERDICT: Captain Haaland.**\n\n**DATA:**\n• Haaland: 70 pts · 7.0 pts/game · xGI 7.93 · £15.8m · 78.9% owned\n• Isak: 61 pts · 6.8 pts/game · xGI 5.16 · £9.3m · 25.1% owned\n• Haaland GW11: MCI (H) vs FUL — FDR 2\n• Isak GW11: LIV (H) vs MUN — FDR 3\n• Form: Haaland 6.2, Isak 7.0\n\n**REASONING:** Haaland has the stronger underlying numbers and the easier home fixture, so he is the higher-floor armband. Isak is in slightly better form and owned by only a quarter of managers, which makes him the differential if you need to gain ground.`, truncated: true },
+      { role: "assistant", text: `**VERDICT: Captain Haaland.**\n\n**DATA:**\n• Haaland: 70 pts · 7.0 pts/game · xGI 7.93 · £15.8m · 78.8% owned\n• Isak: 61 pts · 6.8 pts/game · xGI 5.16 · £9.3m · 25.5% owned\n• Haaland GW11: MCI (H) vs FUL — FDR 2\n• Isak GW11: LIV (H) vs MUN — FDR 3\n• Form: Haaland 4.0, Isak 6.3\n\n**REASONING:** Haaland has the stronger underlying numbers and the easier home fixture, so he is the higher-floor armband. Isak is in better form and owned by only a quarter of managers, which makes him the differential if you need to gain ground.`, truncated: true },
     ],
   },
   {
@@ -39,7 +40,7 @@ const FEATURES = [
     desc: "Enter your FPL Team ID and get advice tailored to your actual 15 players — transfer targets, captain picks, and chip timing based on what you already own.",
     chat: [
       { role: "user", text: "Who should I bring in with my 2 free transfers?" },
-      { role: "assistant", text: `**VERDICT: Konsa (DEF) + Evanilson (FWD).**\n\n**DATA:**\n• Konsa (ARS) £4.8m · 57 pts · form 10.2 · 24.6% owned\n• Evanilson (BOU) £6.5m · 61 pts · form 9.0 · xGI 5.50\n• Evanilson is the second most-bought player this gameweek\n• GW11: ARS (A) vs NEW — FDR 3 · BOU (H) vs NFO — FDR 3\n\n**REASONING:** Both are in strong form on modest prices with FDR 3 fixtures next week, and each is a like-for-like swap. Check your club count before committing: Konsa would be another Arsenal player, and you can only hold three.`, truncated: true },
+      { role: "assistant", text: `**VERDICT: Konsa (DEF) + Evanilson (FWD).**\n\n**DATA:**\n• Konsa (ARS) £4.9m · 57 pts · form 10.7 · 25.1% owned\n• Evanilson (BOU) £6.5m · 61 pts · form 8.0 · xGI 5.50\n• Evanilson is the second most-bought player this gameweek\n• GW11: ARS (A) vs NEW — FDR 3 · BOU (H) vs NFO — FDR 3\n\n**REASONING:** Both are in strong form on modest prices with FDR 3 fixtures next week, and each is a like-for-like swap. Check your club count before committing: Konsa would be another Arsenal player, and you can only hold three.`, truncated: true },
     ],
   },
   {
@@ -59,8 +60,38 @@ const FEATURES = [
     desc: "FPL's own availability flags and chance-of-playing figures, plus a live web search for the players it's giving a verdict on — so The Gaffer flags injuries, doubts, and rotation hints before you commit a transfer.",
     chat: [
       { role: "user", text: "Any injury or rotation concerns for Saka this week?" },
-      { role: "assistant", text: `**VERDICT: Yes, Saka is injured. Don't start him.**\n\n**DATA:**\n• FPL status: injured — "Thigh injury - Unknown return date"\n• Chance of playing next round: 0%\n• 30,669 managers sold him this gameweek, 161 bought\n• Season so far: 37 pts · £9.4m · 5.5% owned\n\n**REASONING:** With no return date, a transfer is better than carrying him on your bench. Replace him with another midfielder, such as Ødegaard (£6.7m, form 5.0), but check your Arsenal count first.`, truncated: true },
+      { role: "assistant", text: `**VERDICT: Yes, Saka is injured. Don't start him.**\n\n**DATA:**\n• FPL status: injured — "Thigh injury - Unknown return date"\n• Chance of playing next round: 0%\n• 43,396 managers sold him this gameweek, 230 bought\n• Season so far: 37 pts · £9.4m · 5.4% owned\n\n**REASONING:** With no return date, a transfer is better than carrying him on your bench. Replace him with another midfielder, such as Ødegaard (£6.7m, form 5.7), but check your Arsenal count first.`, truncated: true },
     ],
+  },
+];
+
+// Smaller tools, shown as cards without example answers. Each maps to one tool in
+// server/tools/fpl.py; describe only what that tool does, and keep its caveats.
+const MORE_FEATURES = [
+  {
+    icon: "trophy",
+    title: "Mini-league rivals",
+    desc: "Compares your team with the managers ranked nearest you in your mini-league: who shares your captain, their differentials and yours, and the points gap.",
+  },
+  {
+    icon: "arrows",
+    title: "Transfer planner",
+    desc: "Plans your next few gameweeks: who to sell and buy each week, when to roll a free transfer, and whether a points hit is worth it.",
+  },
+  {
+    icon: "calendar",
+    title: "Chip planner",
+    desc: "Ranks the gameweeks left in this chip window for your Triple Captain, Bench Boost and Free Hit, based on your squad's fixtures.",
+  },
+  {
+    icon: "tag",
+    title: "Price-change watch",
+    desc: "Shows which players have the most transfers in or out since the deadline. A guide to likely price moves, not a prediction: FPL doesn't publish its formula.",
+  },
+  {
+    icon: "target",
+    title: "Expected points (xPts)",
+    desc: "Estimates each player's points for the next gameweek from recent xG and xA, clean-sheet chances and bonus.",
   },
 ];
 
@@ -453,6 +484,18 @@ export default function Landing() {
                 </div>
               ))}
             </div>
+            <div className="more-tools">
+              <h3 className="more-tools-title">More ways to use The Gaffer</h3>
+              <div className="more-tools-grid">
+                {MORE_FEATURES.map((f) => (
+                  <div key={f.title} className="more-tool-card">
+                    <span className="feature-panel-icon"><Icon name={f.icon} size={18} /></span>
+                    <h4>{f.title}</h4>
+                    <p>{f.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
           </section>
 
           <section id="how-it-works" ref={(el) => { sectionRefs.current["how-it-works"] = el; }} className="landing-how">
@@ -471,7 +514,7 @@ export default function Landing() {
               <div className="step">
                 <div className="step-num">03</div>
                 <strong>Get a data-driven verdict</strong>
-                <p>Live stats + AI reasoning in seconds.</p>
+                <p>Live stats + AI reasoning.</p>
               </div>
             </div>
           </section>

@@ -2,6 +2,15 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.115.0] — 2026-12-15
+
+### Fixed
+- **Landing page claims that didn't match the code.** "Live data… never stale" now says the FPL data is refreshed hourly (bootstrap is cached for 1 hour and the stats snapshot runs hourly), and "Live stats + AI reasoning in seconds" drops "in seconds" (answers with tool calls and web search can take much longer).
+- **Example answer figures** re-checked against `eval/snapshots/2026-27-gw10` (recorded 2026-11-20) and corrected where they had drifted (ownership, form, Konsa's price, Saka's transfer counts). Konsa's ownership showed Evanilson's 24.6%; it is 25.1%. The source comment above `EXAMPLE_NOTE` now names the snapshot.
+
+### Added
+- **"More ways to use The Gaffer" cards** on the landing page for features that already exist but weren't mentioned: mini-league rivals (`analyse_mini_league`), transfer planner (`plan_transfers`), chip planner (`plan_chips`), price-change watch (`get_price_changes`, with its "not a prediction" caveat) and expected points (`get_player_xpts`). No figures, so nothing on them can go stale. Five new line icons in `ui/src/icons.tsx`.
+
 ## [0.114.0] — 2026-12-15
 
 ### Fixed
