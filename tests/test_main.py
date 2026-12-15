@@ -2,7 +2,7 @@ import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from server.main import _fpl_tool_handler, _on_rate_limit_exceeded, app
@@ -122,55 +122,6 @@ async def test_fpl_tool_handler_unknown_tool_raises() -> None:
         await _fpl_tool_handler("nonexistent_tool", {})
 
 
-def test_auth_me_unauthenticated_by_default() -> None:
-    response = TestClient(app).get("/auth/me")
-    assert response.json() == {"authenticated": False}
-
-
-def test_google_login_redirects_to_google() -> None:
-    fresh_client = TestClient(app)
-    mock_redirect = AsyncMock(
-        return_value=RedirectResponse(url="https://accounts.google.com/o/oauth2/auth")
-    )
-
-    with patch("server.main.oauth.google.authorize_redirect", new=mock_redirect):
-        response = fresh_client.get("/auth/google/login", follow_redirects=False)
-
-    assert response.status_code in (302, 307)
-    mock_redirect.assert_awaited_once()
-    redirect_uri = mock_redirect.call_args.args[1]
-    assert redirect_uri.endswith("/api/auth/google/callback")
-
-
-def test_google_callback_sets_session_and_auth_me_reflects_it() -> None:
-    fresh_client = TestClient(app)
-    mock_token = {
-        "userinfo": {"sub": "google-123", "email": "person@example.com", "name": "Person"}
-    }
-
-    with (
-        patch(
-            "server.main.oauth.google.authorize_access_token",
-            new=AsyncMock(return_value=mock_token),
-        ),
-        patch("server.main.app_db.get_or_create_user", new=AsyncMock(return_value=42)),
-        patch("server.main.app_db.merge_device_into_user", new=AsyncMock()) as mock_merge,
-    ):
-        callback_response = fresh_client.get("/auth/google/callback", follow_redirects=False)
-
-    assert callback_response.status_code in (302, 307)
-    mock_merge.assert_not_awaited()  # no device cookie present on this fresh client
-
-    me = fresh_client.get("/auth/me")
-    assert me.json() == {"authenticated": True, "email": "person@example.com", "name": "Person"}
-
-    logout = fresh_client.post("/auth/logout")
-    assert logout.json() == {"status": "ok"}
-
-    me_after_logout = fresh_client.get("/auth/me")
-    assert me_after_logout.json() == {"authenticated": False}
-
-
 def test_fpl_ask_persists_conversation_when_session_id_given() -> None:
     with (
         patch(
@@ -229,24 +180,6 @@ def test_fpl_ask_persist_failure_does_not_break_response() -> None:
     assert _parse_sse(response.text) == "Captain Salah this week."
 
 
-def test_google_callback_merges_existing_device_token() -> None:
-    fresh_client = TestClient(app)
-    fresh_client.cookies.set("gaffer_device", "some-device-token")
-    mock_token = {"userinfo": {"sub": "google-456", "email": "b@example.com", "name": "B"}}
-
-    with (
-        patch(
-            "server.main.oauth.google.authorize_access_token",
-            new=AsyncMock(return_value=mock_token),
-        ),
-        patch("server.main.app_db.get_or_create_user", new=AsyncMock(return_value=7)),
-        patch("server.main.app_db.merge_device_into_user", new=AsyncMock()) as mock_merge,
-    ):
-        fresh_client.get("/auth/google/callback", follow_redirects=False)
-
-    mock_merge.assert_awaited_once_with("some-device-token", 7)
-
-
 def test_fpl_ask_prefetches_standings() -> None:
     mock_ask = AsyncMock(return_value=_mock_stream("ok"))
     standings = {"standings": [{"team": "Leeds", "rank": 9}]}
@@ -284,7 +217,7 @@ def test_fpl_ask_allows_question_within_daily_limit() -> None:
 
 def test_fpl_ask_rejects_question_over_daily_limit() -> None:
     count = AsyncMock(return_value=6)
-    response = _ask_with_question_count(count, daily_question_limit=5, google_client_id="")
+    response = _ask_with_question_count(count, daily_question_limit=5)
 
     assert response.status_code == 429
     assert response.json()["detail"] == (
@@ -295,14 +228,6 @@ def test_fpl_ask_rejects_question_over_daily_limit() -> None:
     assert "testclient" not in count.call_args.args[0]
 
 
-def test_fpl_ask_over_limit_suggests_sign_in_when_google_is_configured() -> None:
-    response = _ask_with_question_count(
-        AsyncMock(return_value=6), daily_question_limit=5, google_client_id="client-id"
-    )
-    assert response.status_code == 429
-    assert "Sign in with Google" in response.json()["detail"]
-
-
 def test_fpl_ask_daily_limit_fails_open_when_counter_errors() -> None:
     # e.g. migration 005 not applied yet — the chat must keep working.
     response = _ask_with_question_count(
@@ -310,16 +235,6 @@ def test_fpl_ask_daily_limit_fails_open_when_counter_errors() -> None:
     )
     assert response.status_code == 200
     assert _parse_sse(response.text) == "Captain Salah this week."
-
-
-def test_usage_key_prefers_signed_in_user() -> None:
-    from unittest.mock import MagicMock
-
-    from server.main import _usage_key
-
-    request = MagicMock()
-    request.session = {"user_id": 42}
-    assert _usage_key(request) == "user:42"
 
 
 def test_fpl_ask_admin_password_bypasses_daily_limit() -> None:
@@ -349,82 +264,6 @@ def test_fpl_ask_no_admin_password_configured_does_not_bypass_daily_limit() -> N
     assert response.status_code == 429
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("session", "expected"),
-    [
-        ({"email": "Owner@Example.com", "email_verified": True}, True),
-        ({"email": "owner@example.com", "email_verified": False}, False),
-        ({"email": "someone@example.com", "email_verified": True}, False),
-        ({}, False),
-    ],
-)
-async def test_daily_limit_exemption_by_signed_in_email(session, expected) -> None:
-    from unittest.mock import MagicMock
-
-    from server.main import _is_exempt_from_daily_limit
-
-    request = MagicMock()
-    request.session = session
-    request.headers = {}
-    with patch.multiple(
-        "server.main.settings",
-        daily_limit_exempt_emails="owner@example.com, other@example.com",
-        admin_password="",
-    ):
-        assert await _is_exempt_from_daily_limit(request) is expected
-
-
-def _signed_in_client(user_id: int = 42) -> TestClient:
-    signed_in = TestClient(app)
-    mock_token = {"userinfo": {"sub": "google-123", "email": "p@example.com", "name": "P"}}
-    with (
-        patch(
-            "server.main.oauth.google.authorize_access_token",
-            new=AsyncMock(return_value=mock_token),
-        ),
-        patch("server.main.app_db.get_or_create_user", new=AsyncMock(return_value=user_id)),
-        patch("server.main.app_db.merge_device_into_user", new=AsyncMock()),
-    ):
-        signed_in.get("/auth/google/callback", follow_redirects=False)
-    return signed_in
-
-
-def test_conversations_require_sign_in() -> None:
-    anonymous = TestClient(app)
-    with patch("server.main.app_db.list_conversations", new=AsyncMock()) as mock_list:
-        assert anonymous.get("/fpl/conversations").status_code == 401
-        assert anonymous.delete("/fpl/conversations/thread-1").status_code == 401
-    mock_list.assert_not_awaited()
-
-
-def test_conversations_lists_only_the_signed_in_users_history() -> None:
-    history = [{"id": "thread-1", "created_at": 1, "updated_at": 2, "messages": []}]
-    with patch(
-        "server.main.app_db.list_conversations", new=AsyncMock(return_value=history)
-    ) as mock_list:
-        response = _signed_in_client(user_id=42).get("/fpl/conversations")
-
-    assert response.json() == {"conversations": history}
-    mock_list.assert_awaited_once_with(42)
-
-
-def test_delete_conversation_is_scoped_to_the_signed_in_user() -> None:
-    with patch(
-        "server.main.app_db.delete_conversation", new=AsyncMock(return_value=True)
-    ) as mock_delete:
-        response = _signed_in_client(user_id=42).delete("/fpl/conversations/thread-1")
-
-    assert response.json() == {"status": "ok"}
-    mock_delete.assert_awaited_once_with(42, "thread-1")
-
-
-def test_delete_conversation_returns_404_when_not_owned() -> None:
-    with patch("server.main.app_db.delete_conversation", new=AsyncMock(return_value=False)):
-        response = _signed_in_client().delete("/fpl/conversations/someone-elses")
-    assert response.status_code == 404
-
-
 def test_fpl_ask_skips_saving_messages_when_conversation_is_not_owned() -> None:
     # upsert_conversation returns None when the session id belongs to someone else
     with (
@@ -441,85 +280,3 @@ def test_fpl_ask_skips_saving_messages_when_conversation_is_not_owned() -> None:
 
     assert response.status_code == 200
     mock_save.assert_not_awaited()
-
-
-def test_group_conversation_rows_folds_messages_into_threads() -> None:
-    from datetime import UTC, datetime
-
-    from server.app_db import group_conversation_rows
-
-    t = datetime(2026, 10, 5, 12, 0, tzinfo=UTC)
-    ms = int(t.timestamp() * 1000)
-
-    def row(session, message_id, role, content):
-        return {
-            "client_session_id": session,
-            "created_at": t,
-            "updated_at": t,
-            "message_id": message_id,
-            "role": role,
-            "content": content,
-            "message_created_at": t,
-        }
-
-    grouped = group_conversation_rows(
-        [
-            row("thread-b", 3, "user", "Captain?"),
-            row("thread-b", 4, "assistant", "Salah."),
-            row("thread-a", 1, "user", "Wildcard?"),
-        ]
-    )
-
-    assert [c["id"] for c in grouped] == ["thread-b", "thread-a"]  # query order preserved
-    assert grouped[0] == {
-        "id": "thread-b",
-        "created_at": ms,
-        "updated_at": ms,
-        "messages": [
-            {"id": "srv-3", "role": "user", "content": "Captain?", "created_at": ms},
-            {"id": "srv-4", "role": "assistant", "content": "Salah.", "created_at": ms},
-        ],
-    }
-    assert len(grouped[1]["messages"]) == 1
-
-
-def test_auth_me_includes_saved_fpl_team_id() -> None:
-    with patch("server.main.app_db.get_user_fpl_team_id", new=AsyncMock(return_value=4321)):
-        body = _signed_in_client(user_id=42).get("/auth/me").json()
-    assert body["authenticated"] is True
-    assert body["fpl_team_id"] == 4321
-
-
-def test_auth_me_omits_team_id_when_unset_or_read_fails() -> None:
-    with patch("server.main.app_db.get_user_fpl_team_id", new=AsyncMock(return_value=None)):
-        assert "fpl_team_id" not in _signed_in_client().get("/auth/me").json()
-
-    # The column may not exist yet (migration 006) — sign-in status must still work.
-    with patch(
-        "server.main.app_db.get_user_fpl_team_id", new=AsyncMock(side_effect=RuntimeError("boom"))
-    ):
-        body = _signed_in_client().get("/auth/me").json()
-    assert body["authenticated"] is True
-    assert "fpl_team_id" not in body
-
-
-def test_save_team_id_requires_sign_in() -> None:
-    with patch("server.main.app_db.set_user_fpl_team_id", new=AsyncMock()) as mock_set:
-        response = TestClient(app).put("/fpl/team-id", json={"fpl_team_id": 4321})
-    assert response.status_code == 401
-    mock_set.assert_not_awaited()
-
-
-def test_save_team_id_stores_it_for_the_signed_in_user() -> None:
-    with patch("server.main.app_db.set_user_fpl_team_id", new=AsyncMock()) as mock_set:
-        response = _signed_in_client(user_id=42).put("/fpl/team-id", json={"fpl_team_id": 4321})
-    assert response.json() == {"status": "ok"}
-    mock_set.assert_awaited_once_with(42, 4321)
-
-
-@pytest.mark.parametrize("bad", [0, -5, "abc"])
-def test_save_team_id_rejects_invalid_ids(bad) -> None:
-    with patch("server.main.app_db.set_user_fpl_team_id", new=AsyncMock()) as mock_set:
-        response = _signed_in_client().put("/fpl/team-id", json={"fpl_team_id": bad})
-    assert response.status_code == 422
-    mock_set.assert_not_awaited()

@@ -2,6 +2,17 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.112.0] — 2026-12-15
+
+### Fixed
+- **`my_leagues` was always empty, so Gaffer couldn't find the user's mini-leagues.** `get_my_fpl_team` kept classic leagues with `league_type == "c"`, but FPL marks private leagues `"x"` and system leagues (Overall, country, club, "Gameweek 1") `"s"`. It now keeps everything that isn't `"s"`. A question like "how am I doing against my rivals?" can now reach `analyse_mini_league` without the user typing a league ID (the eval's `league-mini-league-implicit` was failing on this). The unit-test fixture had the types the wrong way round and is corrected.
+
+### Removed
+- **Google sign-in.** The OAuth app was never created, so the button was visible but never worked in production. Removed: `server/google_auth.py`, `SessionMiddleware`, the `/auth/google/login`, `/auth/google/callback`, `/auth/me` and `/auth/logout` routes, and the account-only routes that could no longer be reached (`PUT /fpl/team-id`, `GET /fpl/conversations`, `DELETE /fpl/conversations/{id}`); the `google_client_id`, `google_client_secret`, `public_base_url` and `daily_limit_exempt_emails` settings; the `authlib` and `itsdangerous` dependencies; and in the UI `AuthStatus.tsx`, the server-history merge and the team-ID sync. Unused `app_db` user functions are gone too.
+- **What still works, unchanged:** the anonymous `gaffer_device` cookie, server-side saving of chats against the device, `localStorage` chat history and team ID, the daily limit (now always keyed on the salted IP hash; `session_secret_key` is kept as that salt so the existing secret still applies), and the admin-password bypass of the limit.
+- **Schema untouched.** `users`, `users.fpl_team_id` and the `user_id` columns stay so no data migration is needed; nothing writes them now.
+- **World Cup 2026 references** in `CLAUDE.md` (the project summary and the roadmap). There was no World Cup code.
+
 ## [0.111.0] — 2026-11-20
 
 ### Added

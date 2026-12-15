@@ -437,14 +437,14 @@ _ENTRY = {
             {
                 "id": 999,
                 "name": "Office League",
-                "league_type": "c",
+                "league_type": "x",
                 "entry_rank": 3,
                 "entry_last_rank": 4,
             },  # noqa: E501
             {
                 "id": 314,
                 "name": "Overall",
-                "league_type": "x",
+                "league_type": "s",
                 "entry_rank": 500000,
                 "entry_last_rank": 501000,
             },  # noqa: E501

@@ -6,9 +6,8 @@ rules from the snapshot's bootstrap, plus the FPL-shaped JSON the app reads for 
   /entry/{id}/, /entry/{id}/event/{gw}/picks/, /entry/{id}/history/,
   /leagues-classic/{id}/standings/
 
-The shapes mirror the real API — including details the app gets wrong (private
-classic leagues have league_type "x"; get_my_fpl_team only keeps "c"), so the eval
-sees what production sees.
+The shapes mirror the real API (e.g. private classic leagues have league_type "x",
+system leagues "s"), so the eval sees what production sees.
 """
 
 from dataclasses import dataclass, field

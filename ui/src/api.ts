@@ -138,66 +138,6 @@ export async function submitFeedback(
   }
 }
 
-export interface AuthStatus {
-  authenticated: boolean;
-  email?: string;
-  name?: string;
-  fpl_team_id?: number;
-}
-
-export async function getAuthStatus(): Promise<AuthStatus> {
-  const res = await fetch(`${BASE_URL}/api/auth/me`, {
-    credentials: "include",
-  });
-  if (!res.ok) return { authenticated: false };
-  return res.json();
-}
-
-/** Best-effort: stores the team ID on the signed-in account (401 and failures are ignored). */
-export async function saveServerFplTeamId(fplTeamId: number): Promise<void> {
-  await fetch(`${BASE_URL}/api/fpl/team-id`, {
-    method: "PUT",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fpl_team_id: fplTeamId }),
-  }).catch(() => {});
-}
-
-export interface ServerConversation {
-  id: string;
-  created_at: number;
-  updated_at: number;
-  messages: { id: string; role: "user" | "assistant"; content: string; created_at: number }[];
-}
-
-/** The signed-in account's chat history. Empty when signed out or on any failure. */
-export async function fetchConversations(): Promise<ServerConversation[]> {
-  try {
-    const res = await fetch(`${BASE_URL}/api/fpl/conversations`, {
-      credentials: "include",
-    });
-    if (!res.ok) return [];
-    return (await res.json()).conversations ?? [];
-  } catch {
-    return [];
-  }
-}
-
-/** Best-effort: removes the thread from the account's history (no-op when signed out). */
-export async function deleteConversation(sessionId: string): Promise<void> {
-  await fetch(`${BASE_URL}/api/fpl/conversations/${encodeURIComponent(sessionId)}`, {
-    method: "DELETE",
-    credentials: "include",
-  }).catch(() => {});
-}
-
-export async function logout(): Promise<void> {
-  await fetch(`${BASE_URL}/api/auth/logout`, {
-    method: "POST",
-    credentials: "include",
-  });
-}
-
 export async function submitThumbsDown(
   question: string,
   answer: string,

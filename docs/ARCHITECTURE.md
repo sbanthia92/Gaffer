@@ -5,7 +5,7 @@ v0.107.0. Where a claim comes from `CLAUDE.md` rather than the code, or I could 
 it, it is marked **(unverified)**. Section 12 lists known gaps.
 
 Contents: 1 Overview · 2 System context · 3 Components · 4 Request lifecycle · 5 Data
-architecture · 6 Identity & auth · 7 Cost & abuse controls · 8 Security model · 9
+architecture · 6 Identity · 7 Cost & abuse controls · 8 Security model · 9
 Infrastructure & delivery · 10 Observability · 11 Design decisions & trade-offs · 12 Known
 gaps · 13 Where to change what
 
@@ -25,7 +25,7 @@ Design goals, in priority order:
    fixture, club and player claim must come from a tool result.
 2. **Cheap to run.** One small server, one model, prompt caching, a free-tier cap.
 3. **Simple to operate.** One box, one database, no queues, no containers.
-4. **Private by default.** App-owned data (accounts, chats) is isolated from the data Claude
+4. **Private by default.** App-owned data (devices, chats) is isolated from the data Claude
    can query.
 
 Non-goals today: horizontal scale, multi-region, zero-downtime deploys, real-time push.
@@ -41,12 +41,11 @@ flowchart LR
     F -->|stdio subprocess| M[fpl-context-mcp<br/>query_historical_stats]
     M -->|read-only| D[(PostgreSQL)]
     F -->|gaffer_readonly<br/>xPts + stats SQL| D
-    F -->|gaffer_app<br/>accounts, chats, limits| D
+    F -->|gaffer_app<br/>devices, chats, limits| D
     C[cron on EC2<br/>ETL + backup] -->|gaffer_etl| D
     C -->|reads| P
     C -->|pg_dump| S3[(S3 backups)]
     F -->|secrets at startup| SM[AWS Secrets Manager]
-    F -.->|OAuth| G[Google]
     F -.->|logs| CW[CloudWatch]
 ```
 
@@ -61,9 +60,8 @@ React + TypeScript + Vite single-page app. Routes (`ui/src/main.tsx`): `/` landi
 
 - `api.ts` — all network calls. `/fpl/ask` is read as a Server-Sent Events stream
   (`status`, `chunk`, `done`, `error` events).
-- `storage.ts` — `localStorage` is the working store for chats, the active chat and the FPL
-  team ID. For signed-in users it also reconciles with the server (`mergeServerSessions`,
-  `syncFplTeamId`) and wipes itself on sign-out (`clearLocalChats`).
+- `storage.ts` — `localStorage` is the only store the UI reads for chats, the active chat
+  and the FPL team ID. There are no accounts (Google sign-in was removed in v0.112.0).
 - `releases.ts` — the in-app "What's new" changelog, updated on every PR.
 - Theme: warm-black palette with one gold accent, defined as CSS custom properties in `index.css`; line icons in `icons.tsx` (no icon dependency).
 - Player names in answers are wrapped by the model as `[[Name]]` and rendered as hoverable
@@ -81,8 +79,6 @@ FastAPI app run by uvicorn with two workers under systemd. Responsibilities:
 | Area | Endpoints |
 |---|---|
 | Chat | `POST /fpl/ask` (SSE) |
-| Identity | `GET /auth/google/login`, `/auth/google/callback`, `GET /auth/me`, `POST /auth/logout` |
-| Account data | `PUT /fpl/team-id`, `GET /fpl/conversations`, `DELETE /fpl/conversations/{id}` |
 | Misc | `GET /fpl/player-card`, `POST /feedback`, `/contact`, `/fpl/thumbsdown`, `GET /health` |
 | Admin (HTTP Basic) | `GET /admin/dashboard` (CloudWatch Logs Insights), `GET /admin/jobs` |
 
@@ -184,7 +180,7 @@ Key mechanics:
 | Tables | `seasons`, `teams`, `players`, `gameweeks`, `fixtures`, `gw_player_stats`, `job_runs`, view `player_xpts` | `users`, `device_tokens`, `conversations`, `chat_messages`, `daily_question_counts` |
 | Written by | ETL (`gaffer_etl`) | API (`gaffer_app`) |
 | Readable by Claude | yes, via SQL | **no** |
-| Contains PII | no | yes (email, chats) |
+| Contains PII | no | yes (chats; `users` holds no rows written since v0.112.0) |
 
 Historical depth is deliberately asymmetric: **per-fixture rows exist only for the current
 season**. Past seasons are season-level totals from FPL's `history_past`. Questions about
@@ -213,27 +209,17 @@ Plain SQL files in `db/migrations/` (001–006), applied **by hand** as the `pos
 superuser, because the app roles cannot `CREATE`. `db/schema.sql` is kept in step and
 must remain a superset of the MCP package's schema.
 
-## 6. Identity & auth
+## 6. Identity
 
-```mermaid
-flowchart TD
-    V[First visit] --> DT[gaffer_device cookie<br/>anonymous device_tokens row]
-    DT --> Ask[Questions counted by IP hash]
-    V --> SI[Sign in with Google]
-    SI --> U[users row, keyed on google_sub]
-    U --> Link[device_tokens.user_id set<br/>old chats re-attributed]
-    Link --> Acct[Account: chat history<br/>across devices, own daily allowance,<br/>saved FPL team ID]
-```
+There are no accounts. Google sign-in was removed in v0.112.0 (the OAuth app was never set
+up, so it never worked in production). The `users` table and the `user_id` columns are left
+in the schema so no data migration is needed; nothing writes them.
 
-- **Anonymous:** a long-lived `gaffer_device` cookie (httponly, 400 days). It exists so chats
-  can be attributed before sign-in. Anonymous history is **never read back from the server**
-  — the cookie outlives a sign-out on a shared computer.
-- **Signed in:** Google OAuth via `authlib`; a signed Starlette session cookie
-  (`SessionMiddleware`) carries `user_id`, email and name. Signing in links the device to the
-  account and back-fills `conversations.user_id`.
+- **Anonymous device:** a long-lived `gaffer_device` cookie (httponly, 400 days) and a
+  `device_tokens` row. Chats sent with a `session_id` are saved against it server-side, but
+  are **never read back** — the browser's `localStorage` is the only history the UI shows.
 - **Ownership:** `client_session_id` is client-supplied, so the upsert only touches a thread
-  whose device or user matches the caller. Reads and deletes are scoped to the account.
-- **Sign-out** clears the session cookie and the browser's stored chats and team ID.
+  whose device matches the caller.
 
 ## 7. Cost & abuse controls
 
@@ -241,11 +227,10 @@ Layered, cheapest first:
 
 1. **Per-IP burst limit** — `slowapi`, 10/min and 50/hour on `/fpl/ask`, in memory.
 2. **Daily free-tier cap** — 5 questions per UTC day, counted in Postgres
-   (`daily_question_counts`), keyed `user:<id>` or `ip:<salted hash>`. Postgres rather
+   (`daily_question_counts`), keyed `ip:<salted hash>`. Postgres rather
    than memory because there are 2 workers and a restart on every deploy.
    **Fails open** — a broken counter never takes chat down.
-3. **Exemptions** — verified Google emails in `DAILY_LIMIT_EXEMPT_EMAILS`, or the admin
-   password via HTTP Basic (used by the eval script).
+3. **Exemption** — the admin password via HTTP Basic (for scripts calling a live deployment).
 4. **Per-request bounds** — 8 tool turns, 4096 max output tokens, 5 web searches, 20 s per tool.
 5. **Prompt caching** to cut input-token cost.
 
@@ -257,7 +242,7 @@ Layered, cheapest first:
   `db.py` executor additionally blocks write keywords, requires `SELECT`, caps rows at 50
   and sets a 10 s statement timeout. The keyword filter is defence in depth, not the
   primary control — the role is.
-- **Cookies:** `secure` in production, `samesite=lax`; session cookie is signed.
+- **Cookies:** `secure` in production, `samesite=lax`.
 - **Client IP** is read from the rightmost `X-Forwarded-For` entry so clients cannot spoof
   the limiter.
 - **Admin:** HTTP Basic against `ADMIN_PASSWORD`. **If the password is unset, `/admin/*` is
@@ -372,15 +357,11 @@ live data, with caveats in the tool output.
   Keying on a salted IP hash avoids storing raw IPs but lets users behind a shared IP share
   an allowance, and a VPN can reset it.
 
-### D11. Anonymous-first identity, accounts as an upgrade
-- **Why:** no sign-up friction for a first question; accounts add cross-device history and a
-  per-user allowance.
-- **Trade-offs:**
-  - `localStorage` is still the working store, with the server merged in on load. It avoids
-    a loading state but means conflicts are resolved by a simple rule (more messages wins).
-  - Anonymous chats are never read back from the server (shared-computer safety), so they are
-    lost if browser storage is cleared before sign-in.
-  - Sign-out clears local data, so anonymous chats never synced are dropped.
+### D11. Anonymous only, no accounts
+- **Why:** no sign-up friction for a first question. Google sign-in was built but the
+  OAuth app was never created, so it was removed in v0.112.0 rather than kept half-working.
+- **Trade-offs:** history and the team ID live in one browser's `localStorage`; clearing it
+  or switching device loses them. Everyone shares the per-IP daily allowance.
 
 ### D12. Secrets Manager at process start, no `.env` on the server
 - **Why:** nothing sensitive on disk; the instance role is the credential.
@@ -432,20 +413,16 @@ transfer rules.
 7. **UI lint is not in CI** and the UI has no tests.
 8. **No staging environment.** The eval (`eval/`) runs in-process against a frozen snapshot,
    so nothing exercises a deployed instance end to end.
-9. **Google sign-in is not live in production** until the OAuth client and secrets exist.
-10. **Cost visibility:** token and web-search counts are logged but spend is not on the admin
+9. **Cost visibility:** token and web-search counts are logged but spend is not on the admin
     dashboard.
-11. **Fail-open paths** (daily limit, `/auth/me` team-ID read) are intentional but mean
+10. **Fail-open paths** (daily limit, chat persistence) are intentional but mean
     failures are visible only in logs.
-12. **No dependency pinning** (`fastapi>=`), so CI can resolve different versions than a
+11. **No dependency pinning** (`fastapi>=`), so CI can resolve different versions than a
     local environment; this has already caused one CI-only test failure.
-13. **`/admin` fails open.** If `ADMIN_PASSWORD` is ever missing from Secrets Manager in
+12. **`/admin` fails open.** If `ADMIN_PASSWORD` is ever missing from Secrets Manager in
     production, the dashboard and job status pages are publicly readable. It should fail
     closed when `ENVIRONMENT=production`.
-14. **`my_leagues` is always empty.** `get_my_fpl_team` keeps classic leagues with
-    `league_type == "c"`, but FPL marks private leagues `"x"` (found while building the
-    eval), so the model never learns the user's mini-league IDs unless told.
-15. **`db/schema.sql` orders `pg_trgm` after the index that uses it,** so it fails on a fresh
+13. **`db/schema.sql` orders `pg_trgm` after the index that uses it,** so it fails on a fresh
     database; production works only because the extension already existed.
 
 ## 13. Where to change what

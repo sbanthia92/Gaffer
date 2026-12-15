@@ -155,9 +155,6 @@ python -m eval.run --database-url ... --only <new-id>          # it behaves
   against.
 - **Last season's clubs are hand-entered** (`previous_season_teams.json`); verify
   against the production `teams` table when re-recording.
-- **`league-mini-league-implicit` is expected to fail:** real FPL marks private leagues
-  `league_type: "x"`, but `get_my_fpl_team` keeps only `"c"`, so `my_leagues` is always
-  empty and the model can't find the user's league.
 - The old stale-knowledge script could hit production by URL; this eval runs only
   against the frozen snapshot.
 
