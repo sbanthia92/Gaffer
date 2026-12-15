@@ -95,12 +95,12 @@ loop and streaming. Details in section 4.
 ### 3.5 Tools
 Claude can call three kinds of tool:
 
-1. **Live FPL tools** (`server/tools/fpl.py`, 18 tools) — each fetches from the official FPL
+1. **Live FPL tools** (`server/tools/fpl.py`, 19 tools) — each fetches from the official FPL
    API and returns a *trimmed* summary (raw responses are too big for the context window).
    Groups: squad & chips (`get_my_fpl_team`, `get_chip_status`), fixtures & schedule,
    standings & mini-leagues, player stats & form, search, captaincy, expected points
    (`get_player_xpts`, reads the `player_xpts` materialised view), and the derived planners
-   (`plan_chips`, `get_price_changes`, `analyse_mini_league`).
+   (`plan_chips`, `plan_transfers`, `get_price_changes`, `analyse_mini_league`).
 2. **`query_historical_stats`** — the one tool from the external `fpl-context-mcp` package
    (read-only SQL, 100-row cap, 10 s timeout). It runs as a stdio subprocess started at
    app startup; its tool schema (which embeds the DB schema description) is fetched once
@@ -357,12 +357,16 @@ Each entry: what we chose, why, what it costs, and when to revisit.
   have live backing (see D13).
 
 ### D9. Heuristic planners instead of "predictions"
-`plan_chips`, `get_price_changes` and `analyse_mini_league` return transparent scores from
-live data, with caveats in the tool output.
-- **Why:** FPL's price algorithm is undisclosed, and chip value depends on future squad
-  changes. A clearly labelled heuristic is honest; a confident prediction would not be.
+`plan_chips`, `plan_transfers`, `get_price_changes` and `analyse_mini_league` return
+transparent scores from live data, with caveats in the tool output.
+- **Why:** FPL's price algorithm is undisclosed, chip value depends on future squad
+  changes, and points projections a few weeks out are noisy. A clearly labelled heuristic is honest; a confident prediction would not be.
 - **Trade-off:** less impressive answers. Without stored history there are no trends and no
   "progress to threshold" (the hourly snapshot overwrites the `players` row).
+- **`plan_transfers` in particular:** it times a small pool of moves exactly (every subset
+  per gameweek, tracking banked free transfers) rather than searching all squads, and
+  demands a 2-point margin before planning a hit, so noise doesn't buy -4s. It puts no
+  value on keeping a transfer for flexibility, so it leans towards using transfers early.
 - **Revisit when:** a hourly price/transfer history table is added.
 
 ### D10. Daily limit in Postgres, failing open

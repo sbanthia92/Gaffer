@@ -911,6 +911,7 @@ def test_tool_definitions_structure():
         "get_my_fpl_team",
         "get_chip_status",
         "plan_chips",
+        "plan_transfers",
         "analyse_mini_league",
         "get_price_changes",
         "get_gameweek_schedule",

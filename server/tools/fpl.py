@@ -605,6 +605,7 @@ async def get_my_fpl_team(team_id_override: int | None = None) -> dict:
         info = player_map.get(pid, {})
         squad.append(
             {
+                "id": pid,
                 "name": info.get("name"),
                 "web_name": info.get("web_name"),
                 "team": info.get("team"),
@@ -658,6 +659,7 @@ async def get_my_fpl_team(team_id_override: int | None = None) -> dict:
                 info = player_map.get(pid, {})
                 orig_squad.append(
                     {
+                        "id": pid,
                         "name": info.get("name"),
                         "web_name": info.get("web_name"),
                         "team": info.get("team"),
@@ -1082,6 +1084,321 @@ async def plan_chips(team_id_override: int | None = None) -> dict:
             "missing, so verify any double or blank with get_team_all_fixtures. Treat as "
             "a ranking to sanity-check, not a guarantee: squad changes before the chosen "
             "gameweek shift the numbers."
+        ),
+    }
+
+
+# Multi-gameweek transfer planner
+_MAX_FREE_TRANSFERS = 5  # most free transfers a manager can bank
+_HIT_COST = 4
+# Projections are noisy, so a hit is only planned when it clears its cost by this margin.
+# Reported costs stay at the real 4 points.
+_HIT_MARGIN = 2.0
+_MIN_MOVE_GAIN = 2.0  # a move must project at least this much over the horizon to be planned
+_MOVE_POOL = 5  # best non-overlapping moves the timing search chooses from
+_MAX_PER_CLUB = 3
+_PLANNER_HORIZON = (2, 8)
+# Outfield bench players come on now and then; a benched keeper almost never plays.
+_BENCH_WEIGHT = 0.3
+_FORM_KEEP = 8.0  # the prompt's FORM RESPECT rule: never sell a fit player above this form
+_MIN_MINUTES_SHARE = 0.4  # transfer targets need this share of possible minutes so far
+
+
+def _estimate_free_transfers(history: dict) -> int:
+    """
+    Free transfers for the next deadline, replayed from the manager's GW history.
+    The entry GW is unlimited; afterwards +1 a week, unused ones roll over (max 5),
+    and a Wildcard or Free Hit week keeps the count unchanged. Transfers already
+    made for the next deadline are not public, so this is an upper bound.
+    """
+    chip_gws = {
+        c["event"] for c in history.get("chips", []) if c.get("name") in ("wildcard", "freehit")
+    }
+    weeks = sorted(history.get("current", []), key=lambda w: w["event"])
+    ft = 0
+    for i, week in enumerate(weeks):
+        if i == 0:
+            ft = 1
+        elif week["event"] in chip_gws:
+            continue
+        else:
+            ft = min(_MAX_FREE_TRANSFERS, max(0, ft - week.get("event_transfers", 0)) + 1)
+    return max(ft, 1)
+
+
+def _planner_availability(player: dict, gw_index: int) -> float:
+    """Chance of playing: FPL's percentage for the next GW, then fit or out."""
+    status = player.get("status")
+    chance = player.get("chance_of_playing_next_round")
+    if gw_index == 0 and chance is not None:
+        return chance / 100
+    return 1.0 if status in ("a", "d") else 0.0
+
+
+def _projected_points(
+    player: dict, horizon: list[int], difficulties: dict[int, dict[int, list]]
+) -> list[float]:
+    """Per-GW projection: (ppg + form) / 2 x sum of fixture ease x availability."""
+    base = (float(player.get("points_per_game") or 0) + float(player.get("form") or 0)) / 2
+    return [
+        round(
+            base
+            * sum(_fixture_ease(d) for d in difficulties.get(gw, {}).get(player["team"], []))
+            * _planner_availability(player, i),
+            2,
+        )
+        for i, gw in enumerate(horizon)
+    ]
+
+
+def _move_fits(moves: list[dict], bank: float, club_counts: dict[int, int]) -> bool:
+    """Budget and 3-per-club checks with every move in `moves` made."""
+    counts = dict(club_counts)
+    for m in moves:
+        bank += m["sell"] - m["buy"]
+        counts[m["out_team"]] -= 1
+        counts[m["in_team"]] = counts.get(m["in_team"], 0) + 1
+    return bank >= -1e-9 and all(c <= _MAX_PER_CLUB for c in counts.values())
+
+
+def _best_schedule(
+    pool: list[dict], horizon: list[int], free_transfers: int, bank: float, clubs: dict[int, int]
+) -> tuple[float, list[int]]:
+    """
+    Choose which pool moves to make before each deadline. Exhaustive over subsets of the
+    pool (at most 2^5) per GW, keyed on (moves done, free transfers banked).
+    Returns (best score, mask of moves newly made per GW).
+    """
+    n = len(pool)
+    fits = {
+        mask: _move_fits([pool[i] for i in range(n) if mask >> i & 1], bank, clubs)
+        for mask in range(1 << n)
+    }
+
+    def gain_from(move: dict, idx: int) -> float:
+        return sum(move["gains"][idx:])
+
+    # state (done_mask, ft) -> (score, plan)
+    states: dict[tuple[int, int], tuple[float, list[int]]] = {(0, free_transfers): (0.0, [])}
+    for idx in range(len(horizon)):
+        nxt: dict[tuple[int, int], tuple[float, list[int]]] = {}
+        for (done, ft), (score, plan) in states.items():
+            remaining = [i for i in range(n) if not done >> i & 1]
+            for sub in range(1 << len(remaining)):
+                new = 0
+                for j, i in enumerate(remaining):
+                    if sub >> j & 1:
+                        new |= 1 << i
+                if not fits[done | new]:
+                    continue
+                k = bin(new).count("1")
+                hits = max(0, k - ft)
+                value = sum(gain_from(pool[i], idx) for i in range(n) if new >> i & 1)
+                value -= hits * (_HIT_COST + _HIT_MARGIN)
+                next_ft = min(_MAX_FREE_TRANSFERS, max(0, ft - k) + 1)
+                key = (done | new, next_ft)
+                cand = (score + value, plan + [new])
+                if key not in nxt or cand[0] > nxt[key][0]:
+                    nxt[key] = cand
+        states = nxt
+    return max(states.values(), key=lambda s: s[0])
+
+
+async def plan_transfers(
+    gameweeks: int = 5,
+    free_transfers: int | None = None,
+    team_id_override: int | None = None,
+) -> dict:
+    """
+    Plan transfers across the next few gameweeks for the user's squad: which moves to
+    make, in which gameweek, and whether a points hit is worth it, using free transfers,
+    fixtures (FDR, doubles, blanks), form and availability.
+    """
+    team_id = team_id_override or settings.fpl_team_id
+    if not team_id:
+        return {"error": "FPL_TEAM_ID is not set in config."}
+    gameweeks = max(_PLANNER_HORIZON[0], min(_PLANNER_HORIZON[1], int(gameweeks)))
+
+    squad_data = await get_my_fpl_team(team_id_override)
+    if "error" in squad_data:
+        return squad_data
+
+    client = _get_fpl_client()
+    bootstrap = await _get_bootstrap()
+    history_resp, fixtures_resp = await asyncio.gather(
+        client.get(f"/entry/{team_id}/history/"), client.get("/fixtures/")
+    )
+    history_resp.raise_for_status()
+    fixtures_resp.raise_for_status()
+
+    events = bootstrap["events"]
+    next_gw = next((e["id"] for e in events if e.get("is_next")), None)
+    if next_gw is None:
+        return {"error": "No upcoming gameweek — the season is over."}
+    horizon = [e["id"] for e in events if next_gw <= e["id"] < next_gw + gameweeks]
+
+    difficulties: dict[int, dict[int, list]] = {}
+    for f in fixtures_resp.json():
+        gw = f.get("event")
+        if gw in horizon:
+            by_team = difficulties.setdefault(gw, {})
+            by_team.setdefault(f["team_h"], []).append(f.get("team_h_difficulty"))
+            by_team.setdefault(f["team_a"], []).append(f.get("team_a_difficulty"))
+
+    if free_transfers is None:
+        ft = _estimate_free_transfers(history_resp.json())
+        ft_source = "estimated from transfer history"
+    else:
+        ft = max(0, min(_MAX_FREE_TRANSFERS, int(free_transfers)))
+        ft_source = "given by the user"
+
+    elements = {p["id"]: p for p in bootstrap["elements"]}
+    short = {t["id"]: t["short_name"] for t in bootstrap["teams"]}
+    # Free Hit active: plan from the squad that returns afterwards.
+    squad = squad_data.get("original_squad") or squad_data["squad"]
+    bank = squad_data.get("original_itb", squad_data.get("itb", 0))
+    owned = {p.get("id") for p in squad}
+    clubs: dict[int, int] = {}
+    for p in squad:
+        el = elements.get(p.get("id"))
+        if el:
+            clubs[el["team"]] = clubs.get(el["team"], 0) + 1
+
+    finished = sum(1 for e in events if e.get("finished"))
+    min_minutes = finished * 90 * _MIN_MINUTES_SHARE
+    targets = [
+        el
+        for el in elements.values()
+        if el["id"] not in owned and el.get("status") == "a" and el.get("minutes", 0) >= min_minutes
+    ]
+    target_proj = {el["id"]: _projected_points(el, horizon, difficulties) for el in targets}
+
+    moves = []
+    for p in squad:
+        out = elements.get(p.get("id"))
+        if not out:
+            continue
+        if out.get("status") == "a" and float(out.get("form") or 0) >= _FORM_KEEP:
+            continue
+        benched = p.get("multiplier") == 0
+        weight = (0.0 if out["element_type"] == 1 else _BENCH_WEIGHT) if benched else 1.0
+        if weight == 0:
+            continue
+        out_proj = _projected_points(out, horizon, difficulties)
+        sell = p.get("selling_price", out["now_cost"] / 10)
+        for el in targets:
+            if el["element_type"] != out["element_type"] or el["now_cost"] / 10 > sell + bank:
+                continue
+            gains = [round(weight * (a - b), 2) for a, b in zip(target_proj[el["id"]], out_proj)]
+            moves.append(
+                {
+                    "out": out["web_name"],
+                    "out_id": out["id"],
+                    "out_team": out["team"],
+                    "in": el["web_name"],
+                    "in_id": el["id"],
+                    "in_team": el["team"],
+                    "position": _POSITION_MAP[out["element_type"]],
+                    "sell": sell,
+                    "buy": el["now_cost"] / 10,
+                    "gains": gains,
+                    "total": round(sum(gains), 2),
+                }
+            )
+    moves.sort(key=lambda m: m["total"], reverse=True)
+
+    pool: list[dict] = []
+    used_out: set[int] = set()
+    used_in: set[int] = set()
+    for m in moves:
+        if len(pool) == _MOVE_POOL or m["total"] < _MIN_MOVE_GAIN:
+            break
+        if m["out_id"] in used_out or m["in_id"] in used_in:
+            continue
+        if not _move_fits([*pool, m], bank, clubs):
+            continue
+        pool.append(m)
+        used_out.add(m["out_id"])
+        used_in.add(m["in_id"])
+
+    _, schedule = _best_schedule(pool, horizon, ft, bank, clubs) if pool else (0.0, [])
+    schedule = schedule or [0] * len(horizon)
+
+    def describe(m: dict, idx: int) -> dict:
+        return {
+            "out": m["out"],
+            "in": m["in"],
+            "in_team": short.get(m["in_team"], ""),
+            "position": m["position"],
+            "sell_price": m["sell"],
+            "buy_price": m["buy"],
+            "projected_gain": round(sum(m["gains"][idx:]), 1),
+        }
+
+    plan = []
+    total_gain = total_hits = 0.0
+    ft_now = ft
+    for idx, gw in enumerate(horizon):
+        made = [pool[i] for i in range(len(pool)) if schedule[idx] >> i & 1]
+        hits = max(0, len(made) - ft_now) * _HIT_COST
+        transfers = [describe(m, idx) for m in made]
+        total_gain += sum(t["projected_gain"] for t in transfers)
+        total_hits += hits
+        plan.append(
+            {
+                "gameweek": gw,
+                "free_transfers_available": ft_now,
+                "action": "transfer" if made else "roll",
+                "transfers": transfers,
+                "hit_cost": hits,
+            }
+        )
+        ft_now = min(_MAX_FREE_TRANSFERS, max(0, ft_now - len(made)) + 1)
+
+    blanks_doubles = {
+        gw: {
+            "double": sorted(short[t] for t, d in difficulties.get(gw, {}).items() if len(d) > 1),
+            "blank": sorted(s for t, s in short.items() if t not in difficulties[gw]),
+        }
+        for gw in horizon
+        if gw in difficulties  # a GW with no fixtures yet is unscheduled, not a full blank
+    }
+
+    return {
+        "horizon": horizon,
+        "free_transfers": {"next_deadline": ft, "source": ft_source},
+        "itb": bank,
+        "plan": plan,
+        "projected_gain": round(total_gain, 1),
+        "hit_cost": int(total_hits),
+        "net_gain": round(total_gain - total_hits, 1),
+        "other_options": [
+            {
+                "out": m["out"],
+                "in": m["in"],
+                "in_team": short.get(m["in_team"], ""),
+                "position": m["position"],
+                "buy_price": m["buy"],
+                "projected_gain": m["total"],
+            }
+            for m in moves[:12]
+            if m not in pool
+        ][:8],
+        "blank_and_double_gameweeks": {
+            gw: v for gw, v in blanks_doubles.items() if v["double"] or v["blank"]
+        },
+        "method": (
+            "Heuristic, not a prediction. Each player's projection per gameweek is "
+            "(points-per-game + form) / 2 x the ease of each fixture that week (FDR 3 = 1, so "
+            "doubles count twice and blanks score 0) x availability. Injured or suspended "
+            "players count as out for the whole horizon. Outfield bench players count at 30%, "
+            f"a bench keeper at 0. Fit players on form {_FORM_KEEP:.0f}+ are never sold. "
+            "Targets must be fit and have played 40% of possible minutes. A hit (-4) is only "
+            f"planned when it clears its cost by {_HIT_MARGIN:.0f} points. Free transfers are "
+            "an estimate (max 5 banked; Wildcard and Free Hit weeks keep the count) and "
+            "ignore transfers already made for the next deadline — ask the user if unsure. "
+            "Fixtures held at event=null (rearranged) are missing. Before recommending a "
+            "target, check it with get_player_xpts and get_team_all_fixtures."
         ),
     }
 
@@ -1734,6 +2051,38 @@ TOOL_DEFINITIONS = [
             "top gameweeks with get_team_all_fixtures. Wildcard timing is not covered."
         ),
         "input_schema": {"type": "object", "properties": {}, "required": []},
+    },
+    {
+        "name": "plan_transfers",
+        "description": (
+            "Plan the user's transfers across the next few gameweeks: which players to sell "
+            "and buy, in which gameweek, when to roll a free transfer instead, and whether a "
+            "-4 points hit is worth it. Uses their squad, bank, free transfers (estimated "
+            "from their history unless given), fixtures (FDR, doubles, blanks), form and "
+            "availability, and respects position, budget and the 3-per-club limit. Call this "
+            "for 'plan my next few gameweeks', 'should I roll or use my transfer', 'is a hit "
+            "worth it', or multi-week transfer questions. It is a heuristic: check the "
+            "planned targets with get_player_xpts and get_team_all_fixtures before "
+            "recommending them, and say the free-transfer count is an estimate."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "gameweeks": {
+                    "type": "integer",
+                    "description": "How many gameweeks to plan, 2 to 8. Defaults to 5.",
+                    "default": 5,
+                },
+                "free_transfers": {
+                    "type": "integer",
+                    "description": (
+                        "Free transfers the user has for the next deadline, 0 to 5. Only pass "
+                        "it when the user has said; otherwise it is estimated."
+                    ),
+                },
+            },
+            "required": [],
+        },
     },
     {
         "name": "get_price_changes",

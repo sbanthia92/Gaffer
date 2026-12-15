@@ -21,7 +21,7 @@ server/
   fpl_cache.py         # In-memory FPL bootstrap cache (player cards)
   logger.py            # Structured logging
   tools/
-    fpl.py             # All 18 FPL tool implementations
+    fpl.py             # All 19 FPL tool implementations
     db.py              # Internal DB utility (asyncpg pool + execute); NOT a Claude tool
 ui/                    # React + Vite + TypeScript frontend
 tests/                 # pytest; asyncio_mode = auto
@@ -109,6 +109,7 @@ Warm-black, single gold accent, Inter only. Colours/radii are CSS custom propert
 - **Pre-fetch**: squad + chips + gameweek_schedule + standings fetched concurrently before calling Claude, injected as a synthetic tool exchange to skip round-1 tool calls. A pre-fetch that raises is dropped; the rest still go through.
 - **Transfer rules**: position must be like-for-like (MID→MID only); always pass `position=` to `search_players_by_criteria` when finding replacements
 - **Chip planner**: `plan_chips` ranks the remaining GWs in the current chip window (to GW19 before the reset, GW38 after) for each available TC/BB/FH from the *current* squad's fixtures (`_gw_chip_metrics`: ppg x fixtures x FDR ease x availability). It is a heuristic ranking, not a prediction — it misses `event=null` rearranged fixtures and ignores future squad changes, so Claude must cross-check its top GWs with `get_team_all_fixtures`. Wildcard timing is deliberately out of scope. Not pre-fetched.
+- **Transfer planner**: `plan_transfers(gameweeks=5, free_transfers=None)` plans the next 2–8 GWs. Per-GW projection = (ppg + form) / 2 x fixture ease x availability (`_projected_points`; injured/suspended count as out all horizon). It scores every affordable like-for-like swap, keeps the best `_MOVE_POOL` (5) non-overlapping ones, then `_best_schedule` tries every subset per GW keyed on (moves done, FTs banked) — exhaustive, so keep the pool small (2^5 subsets). A hit is planned only if it beats 4 + `_HIT_MARGIN` (2); reported costs stay at 4. It never sells a fit player on form 8+ (mirrors the prompt's FORM RESPECT rule). Free transfers come from `_estimate_free_transfers` (replays `/entry/{id}/history/`: entry GW unlimited, +1/week, cap 5, WC/FH weeks keep the count) — an upper bound, because transfers already made for the next deadline aren't public. Gains are front-loaded, so it tends to use FTs early rather than bank them; it puts no value on flexibility. Uses the `id` field on `get_my_fpl_team` squad entries. Not pre-fetched.
 - **Price changes**: `get_price_changes` ranks transfer momentum (net transfers since the deadline, and as a % of owners) from the live bootstrap, refetched when older than 5 min (`_get_bootstrap(max_age=)`). It is NOT a prediction — FPL's algorithm is undisclosed — and the prompt/tool description tell Claude never to state a move as fact. There is no transfer history: the hourly snapshot overwrites `players`, so trend-over-time or "progress to threshold" would need a new snapshot table first.
 - **Mini-league rivals**: `analyse_mini_league(league_id)` picks the managers ranked nearest the user in `/leagues-classic/{id}/standings/` (page 1 only, i.e. top 50), fetches current-GW picks for them and the user in one `asyncio.gather` (so at most 9 FPL requests, hence `_MAX_RIVALS = 8`), and diffs the starting XIs (`_compare_squads`). Compared squads are *current GW*, not next GW — it ignores transfers still to be made. Failed rival fetches go to `unavailable`, never an error. Not pre-fetched.
 - **Fixture source of truth**: `get_team_all_fixtures` wins over `get_gameweek_schedule` when they conflict
@@ -134,7 +135,7 @@ Schema laid down in `db/migrations/002_auth_tables.sql` (also appended to `db/sc
 ## Roadmap (potential next features)
 Ordered roughly by effort-to-value. Not commitments — pick, then build as its own PR.
 - **Planned / half-built**: Google OAuth app + `public_base_url` (sign-in is non-functional in prod without them); BYOK encrypted API-key storage (Phase 3, see Auth); World Cup 2026 tools (`server/tools/` is FPL-only today).
-- **New features**: injury/availability alerts for signed-in users (FPL `news` + `chance_of_playing_next_round`); multi-GW transfer planner with hit-cost; shareable read-only conversation links; paid tier raising `daily_question_limit` (`count_question` would need to read a plan).
+- **New features**: injury/availability alerts for signed-in users (FPL `news` + `chance_of_playing_next_round`); shareable read-only conversation links; paid tier raising `daily_question_limit` (`count_question` would need to read a plan).
 - **Quality / ops**: measure eval noise (`--repeats 5`) and gate CI on the eval for answer-affecting PRs; fix `get_my_fpl_team`'s `my_leagues` filter (keeps `league_type == "c"`, but real private leagues are `"x"`, so it is always empty — the eval's `league-mini-league-implicit` fails on it); run UI lint (`npx eslint .`) in CI.
 
 ## Eval suite (`eval/`)
