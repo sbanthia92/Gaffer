@@ -2,8 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useNavigate } from "react-router-dom";
-import { askGaffer, deleteConversation, fetchConversations, fetchPlayerCard, submitFeedback, submitThumbsDown, type PlayerCard as PlayerCardData } from "./api";
-import AuthStatus from "./AuthStatus";
+import { askGaffer, fetchPlayerCard, submitFeedback, submitThumbsDown, type PlayerCard as PlayerCardData } from "./api";
 import { Icon } from "./icons";
 import { PlayerLink } from "./PlayerCard";
 import {
@@ -12,13 +11,10 @@ import {
   loadActiveSessionId,
   loadFplTeamId,
   loadSessions,
-  mergeServerSessions,
   newSession,
   saveActiveSessionId,
   saveFplTeamId,
   saveSession,
-  saveSessions,
-  syncFplTeamId,
 } from "./storage";
 import type { ChatSession, Message } from "./types";
 import "./App.css";
@@ -394,26 +390,6 @@ export default function App() {
     saveActiveSessionId(activeId);
   }, [activeId]);
 
-  // Signed-in accounts: the team ID saved on the account follows them to this device.
-  useEffect(() => {
-    syncFplTeamId().then((id) => {
-      if (id) setFplTeamId(id);
-    });
-  }, []);
-
-  // Signed-in accounts: pull chat history from the server so it follows the user
-  // across devices. Signed out, this returns nothing and history stays local.
-  useEffect(() => {
-    fetchConversations().then((server) => {
-      if (server.length === 0) return;
-      setSessions((prev) => {
-        const merged = mergeServerSessions(prev, server);
-        saveSessions(merged);
-        return merged;
-      });
-    });
-  }, []);
-
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const isNew = params.get("new") === "1";
@@ -461,7 +437,6 @@ export default function App() {
   function handleDeleteSession(e: React.MouseEvent, sessionId: string) {
     e.stopPropagation();
     deleteSession(sessionId);
-    deleteConversation(sessionId);
     setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     if (activeId === sessionId) {
       const remaining = sessions.filter((s) => s.id !== sessionId);
@@ -653,7 +628,6 @@ export default function App() {
           >
             Report a bug
           </button>
-          <AuthStatus />
         </div>
       </aside>
 

@@ -1,4 +1,3 @@
-import { getAuthStatus, saveServerFplTeamId, type ServerConversation } from "./api";
 import type { ChatSession, Message } from "./types";
 
 const SESSIONS_KEY = "gaffer_sessions";
@@ -44,82 +43,15 @@ export function deleteSession(sessionId: string): void {
   localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
 }
 
-/**
- * Fold the signed-in account's server-side history into this browser's sessions.
- * A thread only on the server is added; for a thread in both, whichever copy has
- * more messages wins (the local copy can be ahead mid-stream, the server copy
- * when the thread was continued on another device). Result is newest first.
- */
-export function mergeServerSessions(
-  local: ChatSession[],
-  server: ServerConversation[]
-): ChatSession[] {
-  const merged = new Map(local.map((s) => [s.id, s]));
-  for (const conv of server) {
-    if (conv.messages.length === 0) continue;
-    const existing = merged.get(conv.id);
-    if (existing && existing.messages.length >= conv.messages.length) continue;
-    const messages: Message[] = conv.messages.map((m) => ({
-      id: m.id,
-      role: m.role,
-      content: m.content,
-      timestamp: m.created_at,
-      league: "fpl",
-    }));
-    const firstQuestion = messages.find((m) => m.role === "user")?.content ?? "New chat";
-    merged.set(conv.id, {
-      id: conv.id,
-      title: existing?.title ?? deriveTitleFromMessage(firstQuestion),
-      messages,
-      createdAt: existing?.createdAt ?? conv.created_at,
-      updatedAt: Math.max(existing?.updatedAt ?? 0, conv.updated_at),
-    });
-  }
-  return [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt);
-}
-
-export function saveSessions(sessions: ChatSession[]): void {
-  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
-}
-
 export function loadFplTeamId(): number | null {
   const raw = localStorage.getItem(FPL_TEAM_ID_KEY);
   const n = raw ? parseInt(raw, 10) : NaN;
   return isNaN(n) ? null : n;
 }
 
-/** Remember the team ID in this browser and, when signed in, on the account. */
+/** Remember the team ID in this browser. */
 export function saveFplTeamId(id: number): void {
   localStorage.setItem(FPL_TEAM_ID_KEY, String(id));
-  void saveServerFplTeamId(id);
-}
-
-/**
- * Reconcile this browser's team ID with the signed-in account's. The account wins when
- * it has one (so a new device picks it up); otherwise a locally stored ID is pushed up
- * so existing users keep theirs. Signed out, the local value is returned untouched.
- */
-export async function syncFplTeamId(): Promise<number | null> {
-  const local = loadFplTeamId();
-  const status = await getAuthStatus().catch(() => null);
-  if (!status?.authenticated) return local;
-  if (status.fpl_team_id) {
-    if (status.fpl_team_id !== local) localStorage.setItem(FPL_TEAM_ID_KEY, String(status.fpl_team_id));
-    return status.fpl_team_id;
-  }
-  if (local) await saveServerFplTeamId(local);
-  return local;
-}
-
-/** Remove the chats and team ID stored in this browser. Called on sign-out so a shared computer keeps nothing; both come back from the account at the next sign-in. */
-export function clearLocalChats(): void {
-  try {
-    localStorage.removeItem(SESSIONS_KEY);
-    localStorage.removeItem(ACTIVE_SESSION_KEY);
-    localStorage.removeItem(FPL_TEAM_ID_KEY);
-  } catch {
-    // storage unavailable — nothing to clear
-  }
 }
 
 export function loadActiveSessionId(): string | null {

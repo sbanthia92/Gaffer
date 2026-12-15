@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import AuthStatus from "./AuthStatus";
 import ChangelogModal from "./ChangelogModal";
 import { Icon } from "./icons";
 import { RELEASES } from "./releases";
-import { loadFplTeamId, loadSessions, saveFplTeamId, syncFplTeamId } from "./storage";
+import { loadFplTeamId, loadSessions, saveFplTeamId } from "./storage";
 import { submitContact } from "./api";
 import "./Landing.css";
 
@@ -214,13 +213,7 @@ function ContactSection() {
 
 export default function Landing() {
   const navigate = useNavigate();
-  // A signed-in account's saved team ID counts as returning even on a fresh device.
-  const [syncedTeamId, setSyncedTeamId] = useState<number | null>(null);
-  useEffect(() => {
-    syncFplTeamId().then(setSyncedTeamId);
-  }, []);
-  const isReturning =
-    loadSessions().length > 0 || (syncedTeamId ?? loadFplTeamId()) !== null;
+  const isReturning = loadSessions().length > 0 || loadFplTeamId() !== null;
 
   const [showChangelog, setShowChangelog] = useState(false);
   const [showFplStep, setShowFplStep] = useState(false);
@@ -347,9 +340,6 @@ export default function Landing() {
               </button>
             ))}
           </nav>
-        </div>
-        <div className="landing-topbar-right">
-          <AuthStatus />
         </div>
       </div>
 

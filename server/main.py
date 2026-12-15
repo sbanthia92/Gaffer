@@ -13,19 +13,17 @@ import boto3
 import httpx
 import resend
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import TextContent
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
-from starlette.middleware.sessions import SessionMiddleware
 
 from server import app_db, claude_client, fpl_cache
 from server.config import settings
-from server.google_auth import oauth
 from server.logger import log
 from server.tools import db as db_tool
 from server.tools import fpl
@@ -88,29 +86,16 @@ def _real_ip(request: Request) -> str:
 
 
 def _usage_key(request: Request) -> str:
-    """Who a question counts against: the signed-in user, otherwise the client IP (hashed)."""
-    user_id = request.session.get("user_id")
-    if user_id:
-        return f"user:{user_id}"
+    """Who a question counts against: the client IP, salted and hashed."""
     salted = f"{settings.session_secret_key}:{_real_ip(request)}"
     return f"ip:{hashlib.sha256(salted.encode()).hexdigest()[:32]}"
 
 
 async def _is_exempt_from_daily_limit(request: Request) -> bool:
     """
-    Owner/admin bypass. Either a signed-in Google account whose verified email is in
-    daily_limit_exempt_emails, or the admin password sent as HTTP Basic auth — the same
-    credential as /admin, for scripts that call a live deployment.
+    Owner/admin bypass: the admin password sent as HTTP Basic auth — the same credential
+    as /admin, for scripts that call a live deployment.
     """
-    exempt_emails = {
-        email.strip().lower()
-        for email in settings.daily_limit_exempt_emails.split(",")
-        if email.strip()
-    }
-    session_email = (request.session.get("email") or "").lower()
-    if request.session.get("email_verified") and session_email in exempt_emails:
-        return True
-
     if not settings.admin_password:
         return False
     credentials = await _http_basic(request)
@@ -138,12 +123,13 @@ async def _enforce_daily_limit(request: Request) -> None:
     ):
         return
 
-    detail = f"Daily limit reached — {settings.daily_question_limit} questions per day. "
-    if settings.google_client_id and "user_id" not in request.session:
-        detail += "Sign in with Google for your own allowance, or come back after 00:00 UTC."
-    else:
-        detail += "Resets at 00:00 UTC."
-    raise HTTPException(status_code=429, detail=detail)
+    raise HTTPException(
+        status_code=429,
+        detail=(
+            f"Daily limit reached — {settings.daily_question_limit} questions per day. "
+            "Resets at 00:00 UTC."
+        ),
+    )
 
 
 def _on_rate_limit_exceeded(request: Request, exc: RateLimitExceeded) -> JSONResponse:
@@ -154,12 +140,6 @@ limiter = Limiter(key_func=_real_ip)
 app = FastAPI(title="The Gaffer", version="0.1.0", lifespan=_lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _on_rate_limit_exceeded)
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=settings.session_secret_key or secrets.token_urlsafe(32),
-    same_site="lax",
-    https_only=settings.environment == "production",
-)
 
 
 @app.middleware("http")
@@ -193,10 +173,6 @@ class AskRequest(BaseModel):
     fpl_team_id: int | None = None
     history: list[HistoryMessage] = []
     session_id: str | None = None  # frontend's ChatSession.id — enables server-side persistence
-
-
-class TeamIdRequest(BaseModel):
-    fpl_team_id: int = Field(gt=0)
 
 
 class FeedbackRequest(BaseModel):
@@ -331,64 +307,6 @@ def _field(row: list[dict], name: str, default: float = 0.0) -> float:
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "environment": settings.environment}
-
-
-# ── Google sign-in ─────────────────────────────────────────────────────────────
-
-
-@app.get("/auth/google/login")
-async def google_login(request: Request):
-    redirect_uri = f"{settings.public_base_url}/api/auth/google/callback"
-    return await oauth.google.authorize_redirect(request, redirect_uri)
-
-
-@app.get("/auth/google/callback")
-async def google_callback(request: Request):
-    token = await oauth.google.authorize_access_token(request)
-    userinfo = token.get("userinfo") or await oauth.google.userinfo(token=token)
-
-    user_id = await app_db.get_or_create_user(
-        google_sub=userinfo["sub"],
-        email=userinfo["email"],
-        name=userinfo.get("name", ""),
-    )
-
-    device_token = request.cookies.get(DEVICE_COOKIE)
-    if device_token:
-        await app_db.merge_device_into_user(device_token, user_id)
-
-    request.session["user_id"] = user_id
-    request.session["email"] = userinfo["email"]
-    request.session["email_verified"] = bool(userinfo.get("email_verified"))
-    request.session["name"] = userinfo.get("name", "")
-
-    return RedirectResponse(url="/")
-
-
-@app.get("/auth/me")
-async def auth_me(request: Request) -> dict:
-    if "user_id" not in request.session:
-        return {"authenticated": False}
-    response = {
-        "authenticated": True,
-        "email": request.session.get("email"),
-        "name": request.session.get("name"),
-    }
-    # Best-effort: sign-in status must not depend on the team-ID column (migration 006).
-    try:
-        fpl_team_id = await app_db.get_user_fpl_team_id(request.session["user_id"])
-    except Exception as exc:
-        log.warning("auth.fpl_team_id_read_failed", error=str(exc))
-    else:
-        if fpl_team_id:
-            response["fpl_team_id"] = fpl_team_id
-    return response
-
-
-@app.post("/auth/logout")
-async def auth_logout(request: Request) -> dict[str, str]:
-    request.session.clear()
-    return {"status": "ok"}
 
 
 @app.get("/fpl/player-card")
@@ -684,34 +602,6 @@ async def admin_jobs(_: None = Depends(_admin_auth)) -> dict:
     }
 
 
-def _require_user_id(request: Request) -> int:
-    user_id = request.session.get("user_id")
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Sign in required.")
-    return user_id
-
-
-@app.put("/fpl/team-id")
-async def fpl_save_team_id(request: Request, body: TeamIdRequest) -> dict[str, str]:
-    """Save the signed-in account's FPL team ID so it follows them across devices."""
-    await app_db.set_user_fpl_team_id(_require_user_id(request), body.fpl_team_id)
-    return {"status": "ok"}
-
-
-@app.get("/fpl/conversations")
-async def fpl_conversations(request: Request) -> dict:
-    """The signed-in account's chat history. Anonymous history stays in the browser."""
-    return {"conversations": await app_db.list_conversations(_require_user_id(request))}
-
-
-@app.delete("/fpl/conversations/{client_session_id}")
-async def fpl_delete_conversation(request: Request, client_session_id: str) -> dict[str, str]:
-    deleted = await app_db.delete_conversation(_require_user_id(request), client_session_id)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Conversation not found.")
-    return {"status": "ok"}
-
-
 @app.post("/fpl/ask")
 @limiter.limit("10/minute;50/hour")
 async def fpl_ask(request: Request, body: AskRequest) -> StreamingResponse:
@@ -808,7 +698,6 @@ async def fpl_ask(request: Request, body: AskRequest) -> StreamingResponse:
                     conversation_id = await app_db.upsert_conversation(
                         client_session_id=body.session_id,
                         device_token=device_token,
-                        user_id=request.session.get("user_id"),
                         fpl_team_id=body.fpl_team_id,
                     )
                     if conversation_id is not None:

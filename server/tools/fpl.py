@@ -585,7 +585,8 @@ async def get_my_fpl_team(team_id_override: int | None = None) -> dict:
     picks_data = picks_resp.json()
     entry_data = entry_resp.json()
 
-    # User's private classic leagues (exclude global/public system leagues)
+    # The user's own classic leagues. FPL marks system leagues (Overall, country, club,
+    # "Gameweek 1") "s" and private ones "x"; keep everything that isn't a system league.
     my_leagues = [
         {
             "id": lg["id"],
@@ -594,7 +595,7 @@ async def get_my_fpl_team(team_id_override: int | None = None) -> dict:
             "entry_last_rank": lg.get("entry_last_rank"),
         }
         for lg in entry_data.get("leagues", {}).get("classic", [])
-        if lg.get("league_type") == "c"
+        if lg.get("league_type") != "s"
     ]
 
     entry_history = picks_data.get("entry_history", {})
