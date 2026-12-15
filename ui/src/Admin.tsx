@@ -15,12 +15,31 @@ interface DashboardData {
   output_tokens: number;
   cache_hit_pct: number;
   estimated_cost_usd: number;
+  token_cost_usd: number;
+  web_searches: number;
+  web_search_cost_usd: number;
+  cost_per_question_usd: number | null;
   unique_users: number;
   avg_tool_turns: number;
   turn_limit_hits: number;
   thumbsdown_count: number;
   photo_missing_count: number;
   fetched_at: string;
+}
+
+interface UsageData {
+  period_days: number;
+  daily: { day: string; questions: number; web_searches: number; cost_usd: number }[];
+  top_users: { user: string | null; fpl_team_id: string | null; questions: number }[];
+}
+
+const USAGE_DAYS = 14;
+
+// "ip:<32-char hash>" is long and means nothing to a reader — the first 8 hex chars are
+// enough to tell callers apart.
+function fmtUser(key: string | null): string {
+  if (!key) return "—";
+  return key.startsWith("ip:") ? `IP ${key.slice(3, 11)}` : key.replace("user:", "Account ");
 }
 
 interface JobRun {
@@ -103,6 +122,7 @@ export default function Admin() {
   const [authed, setAuthed] = useState(false);
   const [data, setData] = useState<DashboardData | null>(null);
   const [jobs, setJobs] = useState<JobsData | null>(null);
+  const [usage, setUsage] = useState<UsageData | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [hours, setHours] = useState(24);
@@ -112,11 +132,14 @@ export default function Admin() {
     setLoading(true);
     setErr("");
     try {
-      const [dashRes, jobsRes] = await Promise.all([
+      const [dashRes, jobsRes, usageRes] = await Promise.all([
         fetch(`${BASE_URL}/api/admin/dashboard?hours=${h}`, {
           headers: { Authorization: `Basic ${btoa(`admin:${pw}`)}` },
         }),
         fetch(`${BASE_URL}/api/admin/jobs`, {
+          headers: { Authorization: `Basic ${btoa(`admin:${pw}`)}` },
+        }),
+        fetch(`${BASE_URL}/api/admin/usage?days=${USAGE_DAYS}`, {
           headers: { Authorization: `Basic ${btoa(`admin:${pw}`)}` },
         }),
       ]);
@@ -129,6 +152,7 @@ export default function Admin() {
       if (!dashRes.ok) throw new Error(`Server error ${dashRes.status}`);
       setData(await dashRes.json());
       if (jobsRes.ok) setJobs(await jobsRes.json());
+      if (usageRes.ok) setUsage(await usageRes.json());
       setAuthed(true);
       setCountdown(60);
     } catch (e) {
@@ -295,7 +319,17 @@ export default function Admin() {
           <MetricCard
             label="Estimated Cost"
             value={fmtCost(data.estimated_cost_usd)}
-            sub="Claude Sonnet 4.6 API spend"
+            sub={`tokens ${fmtCost(data.token_cost_usd)} + search ${fmtCost(data.web_search_cost_usd)}`}
+          />
+          <MetricCard
+            label="Cost / Question"
+            value={data.cost_per_question_usd !== null ? fmtCost(data.cost_per_question_usd) : "—"}
+            sub="estimated Anthropic spend"
+          />
+          <MetricCard
+            label="Web Searches"
+            value={fmtNum(data.web_searches)}
+            sub="player-news searches, $10 per 1,000"
           />
           <MetricCard
             label="Unique Users"
@@ -313,6 +347,58 @@ export default function Admin() {
             sub="requests capped at 5 turns"
           />
         </div>
+      )}
+
+      {/* ── Usage ─────────────────────────────────────────────────────────────── */}
+      {usage && (
+        <>
+          <h2 className="admin-section-title">Questions per day (last {usage.period_days} days, UTC)</h2>
+          <div className="admin-table">
+            <div className="admin-table__row admin-table__row--head admin-usage-row">
+              <span>Day</span>
+              <span>Questions</span>
+              <span>Web searches</span>
+              <span>Est. cost</span>
+              <span />
+            </div>
+            {usage.daily.length === 0 && <div className="admin-jobs-empty">No questions yet.</div>}
+            {(() => {
+              const max = Math.max(1, ...usage.daily.map((d) => d.questions));
+              return usage.daily.map((d) => (
+                <div key={d.day} className="admin-table__row admin-usage-row">
+                  <span className="admin-jobs-name">{d.day}</span>
+                  <span className="admin-num">{d.questions}</span>
+                  <span className="admin-num">{d.web_searches}</span>
+                  <span className="admin-num">{fmtCost(d.cost_usd)}</span>
+                  <span className="admin-bar">
+                    <span style={{ width: `${(d.questions / max) * 100}%` }} />
+                  </span>
+                </div>
+              ));
+            })()}
+          </div>
+
+          <h2 className="admin-section-title">Top askers (last {usage.period_days} days)</h2>
+          <div className="admin-table">
+            <div className="admin-table__row admin-table__row--head admin-users-row">
+              <span>Who</span>
+              <span>FPL team ID</span>
+              <span>Questions</span>
+            </div>
+            {usage.top_users.length === 0 && (
+              <div className="admin-jobs-empty">No data yet — recorded from this release on.</div>
+            )}
+            {usage.top_users.map((u) => (
+              <div key={u.user ?? ""} className="admin-table__row admin-users-row">
+                <span className="admin-jobs-name" title={u.user ?? ""}>
+                  {fmtUser(u.user)}
+                </span>
+                <span className="admin-num">{u.fpl_team_id ?? "—"}</span>
+                <span className="admin-num">{u.questions}</span>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {/* ── Background Jobs ──────────────────────────────────────────────────── */}

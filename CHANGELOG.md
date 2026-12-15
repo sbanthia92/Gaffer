@@ -2,7 +2,7 @@
 
 All notable changes to The Gaffer are documented here.
 
-## [0.112.0] — 2026-12-15
+## [0.113.0] — 2026-12-15
 
 ### Added
 - **Multi-gameweek transfer planner (`plan_transfers` tool).** Answers "plan my next few gameweeks", "roll or use my transfer?" and "is a hit worth it?", which until now the model had to work out by hand from separate tools. For the next 2–8 gameweeks (default 5) it projects each player's points per gameweek ((points-per-game + form) / 2 × fixture ease, so doubles count twice and blanks score 0, × availability), scores every like-for-like swap the user can afford (selling price + bank, 3-per-club), keeps the best five non-overlapping ones, then tries every way of timing them across the gameweeks while tracking free transfers (+1 a week, max 5 banked). It returns a week-by-week plan (transfers or roll, hit cost), the net projected gain, other options, and the horizon's blanks and doubles.
@@ -11,6 +11,17 @@ All notable changes to The Gaffer are documented here.
   - Heuristic, not a prediction: the tool tells the model to check planned targets with `get_player_xpts` and `get_team_all_fixtures`.
 - `get_my_fpl_team` squad entries now carry the FPL player `id`, so the planner can match picks to live data without matching names.
 - Eval question `tr-multi-gw-plan` (scored): a multi-week planning question must call `plan_transfers`.
+
+## [0.112.0] — 2026-12-15
+
+### Added
+- **Usage and spend on `/admin`.** Every question is billed to the owner's Anthropic key, but the dashboard only showed token totals and a cost that left out web search. Now:
+  - The dashboard adds web searches, their cost ($10 per 1,000, already logged as `web_searches` on `claude.tokens`), a total that includes them, and cost per question.
+  - New `GET /admin/usage?days=14` (same admin password): questions, web searches and estimated cost per UTC day, and the 20 heaviest askers with their FPL team ID. Shown as two tables on the admin page.
+- `ask.start` now logs `user` — the same key the daily limit uses (`user:<id>`, or a salted hash of the IP; no raw IP). The top-askers table only covers questions from this release on; the per-day figures cover all history CloudWatch keeps.
+
+### Notes
+- Costs are estimates from list prices in `server/main.py` (`_TOKEN_PRICE`, `_WEB_SEARCH_PRICE`) for Sonnet 4.6. Update them if `claude_client._MODEL` changes.
 
 ## [0.111.0] — 2026-11-20
 

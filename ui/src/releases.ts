@@ -8,10 +8,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    version: "0.112.0",
+    version: "0.113.0",
     date: "15 Dec 2026",
     added: [
       "Transfer planner: ask Gaffer to plan your next few gameweeks and it maps out which transfers to make each week, when to roll a free transfer, and whether a points hit is worth it, using your budget, free transfers and fixtures.",
+    ],
+  },
+  {
+    version: "0.112.0",
+    date: "15 Dec 2026",
+    added: [
+      "Internal: the admin page now shows questions per day, web-search spend, cost per question and the heaviest users. No change to how Gaffer behaves.",
     ],
   },
   {
