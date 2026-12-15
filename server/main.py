@@ -12,7 +12,7 @@ from pathlib import Path
 import boto3
 import httpx
 import resend
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from mcp import ClientSession, StdioServerParameters
@@ -233,6 +233,14 @@ def _admin_auth(credentials: HTTPBasicCredentials | None = Depends(_http_basic))
 
 async def _run_insights_query(query_string: str, hours: int) -> list[dict] | None:
     """Returns the first result row, [] if no data, or None on error."""
+    rows = await _run_insights_rows(query_string, hours)
+    if rows is None:
+        return None
+    return rows[0] if rows else []
+
+
+async def _run_insights_rows(query_string: str, hours: int) -> list[list[dict]] | None:
+    """Returns every result row ([] if no data), or None on error."""
     end_time = int(time.time())
     start_time = end_time - hours * 3600
     cw = _get_cw_client()
@@ -248,11 +256,41 @@ async def _run_insights_query(query_string: str, hours: int) -> list[dict] | Non
         await asyncio.sleep(1)
         result = await asyncio.to_thread(cw.get_query_results, queryId=query_id)
         if result["status"] == "Complete":
-            return result["results"][0] if result["results"] else []
+            return result["results"]
         if result["status"] in ("Failed", "Cancelled"):
             log.warning("admin.insights_failed", query=query_string, status=result["status"])
             return None
     log.warning("admin.insights_timeout", query=query_string)
+    return None
+
+
+# Claude Sonnet 4.6 list prices (USD per 1M tokens; cache write = 5-minute TTL, 1.25x input)
+# and server-side web search (USD per search: $10 per 1,000). Update with claude_client._MODEL.
+_TOKEN_PRICE = {"input": 3.0, "output": 15.0, "cache_read": 0.30, "cache_write": 3.75}
+_WEB_SEARCH_PRICE = 10.0 / 1000
+
+_TOKENS_STATS = (
+    "stats sum(input_tokens) as input_tok, sum(output_tokens) as output_tok, "
+    "sum(cache_read_tokens) as cache_read_tok, sum(cache_write_tokens) as cache_write_tok, "
+    "sum(web_searches) as web_searches"
+)
+
+
+def _cost(row: list[dict]) -> tuple[float, float]:
+    """(token cost, web search cost) in USD for a row of _TOKENS_STATS sums."""
+    token_cost = (
+        _field(row, "input_tok") * _TOKEN_PRICE["input"]
+        + _field(row, "output_tok") * _TOKEN_PRICE["output"]
+        + _field(row, "cache_read_tok") * _TOKEN_PRICE["cache_read"]
+        + _field(row, "cache_write_tok") * _TOKEN_PRICE["cache_write"]
+    ) / 1_000_000
+    return token_cost, _field(row, "web_searches") * _WEB_SEARCH_PRICE
+
+
+def _text_field(row: list[dict], name: str) -> str | None:
+    for f in row:
+        if f["field"] == name:
+            return f["value"]
     return None
 
 
@@ -359,14 +397,11 @@ async def admin_dashboard(
     hours: int = 24,
     _: None = Depends(_admin_auth),
 ) -> dict:
-    # Claude Sonnet 4.6 pricing (USD per 1M tokens)
-    _PRICE = {"input": 3.0, "output": 15.0, "cache_read": 0.30, "cache_write": 3.75}
-
     queries = [
         "filter event = 'ask.start' | stats count() as v",
         "filter event = 'ask.error' | stats count() as v",
         "filter event = 'ask.complete' | stats avg(latency_ms) as avg_ms, pct(latency_ms, 95) as p95_ms",  # noqa: E501
-        "filter event = 'claude.tokens' | stats sum(input_tokens) as input_tok, sum(output_tokens) as output_tok, sum(cache_read_tokens) as cache_read_tok, sum(cache_write_tokens) as cache_write_tok",  # noqa: E501
+        f"filter event = 'claude.tokens' | {_TOKENS_STATS}",
         "filter event = 'feedback.thumbsdown' | stats count() as v",
         "filter event = 'player.photo_missing' | stats count() as v",
         "filter event = 'ask.start' | stats count_distinct(fpl_team_id) as v",
@@ -396,13 +431,9 @@ async def admin_dashboard(
     output_tok = int(_field(tok, "output_tok"))
     cache_read_tok = int(_field(tok, "cache_read_tok"))
     cache_write_tok = int(_field(tok, "cache_write_tok"))
-
-    estimated_cost = (
-        input_tok * _PRICE["input"]
-        + output_tok * _PRICE["output"]
-        + cache_read_tok * _PRICE["cache_read"]
-        + cache_write_tok * _PRICE["cache_write"]
-    ) / 1_000_000
+    web_searches = int(_field(tok, "web_searches"))
+    token_cost, search_cost = _cost(tok)
+    estimated_cost = token_cost + search_cost
 
     return {
         "period_hours": hours,
@@ -419,11 +450,70 @@ async def admin_dashboard(
         if (input_tok + cache_read_tok + cache_write_tok)
         else 0,  # noqa: E501
         "estimated_cost_usd": round(estimated_cost, 4),
+        "token_cost_usd": round(token_cost, 4),
+        "web_searches": web_searches,
+        "web_search_cost_usd": round(search_cost, 4),
+        "cost_per_question_usd": round(estimated_cost / total_requests, 4)
+        if total_requests
+        else None,
         "unique_users": int(_field(uniq, "v")),
         "avg_tool_turns": round(_field(turns, "v", 0.0), 1),
         "turn_limit_hits": int(_field(tlimit, "v")),
         "thumbsdown_count": int(_field(td, "v")),
         "photo_missing_count": int(_field(pm, "v")),
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+
+
+@app.get("/admin/usage")
+async def admin_usage(
+    days: int = Query(14, ge=1, le=90),
+    _: None = Depends(_admin_auth),
+) -> dict:
+    """Questions and estimated Anthropic spend per UTC day, plus the heaviest askers."""
+    queries = [
+        "filter event = 'ask.start' | stats count() as questions by bin(1d)",
+        f"filter event = 'claude.tokens' | {_TOKENS_STATS} by bin(1d)",
+        "filter event = 'ask.start' and ispresent(user) "
+        "| stats count() as questions, latest(fpl_team_id) as fpl_team_id by user "
+        "| sort questions desc | limit 20",
+    ]
+    try:
+        results = await asyncio.gather(*[_run_insights_rows(q, days * 24) for q in queries])
+    except Exception as exc:
+        log.warning("admin.usage_error", error=str(exc))
+        raise HTTPException(status_code=503, detail=f"CloudWatch Insights unavailable: {exc}")
+    if any(r is None for r in results):
+        raise HTTPException(status_code=503, detail="CloudWatch Insights query failed.")
+    questions_by_day, tokens_by_day, top_users = results
+
+    per_day: dict[str, dict] = {}
+
+    def _day(row: list[dict]) -> dict:
+        day = (_text_field(row, "bin(1d)") or "")[:10]  # "2026-12-14 00:00:00.000"
+        return per_day.setdefault(
+            day, {"day": day, "questions": 0, "web_searches": 0, "cost_usd": 0.0}
+        )
+
+    for row in questions_by_day:
+        _day(row)["questions"] = int(_field(row, "questions"))
+    for row in tokens_by_day:
+        token_cost, search_cost = _cost(row)
+        entry = _day(row)
+        entry["web_searches"] = int(_field(row, "web_searches"))
+        entry["cost_usd"] = round(token_cost + search_cost, 4)
+
+    return {
+        "period_days": days,
+        "daily": sorted(per_day.values(), key=lambda d: d["day"], reverse=True),
+        "top_users": [
+            {
+                "user": _text_field(row, "user"),
+                "fpl_team_id": _text_field(row, "fpl_team_id"),
+                "questions": int(_field(row, "questions")),
+            }
+            for row in top_users
+        ],
         "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
@@ -521,6 +611,7 @@ async def fpl_ask(request: Request, body: AskRequest) -> StreamingResponse:
     await _enforce_daily_limit(request)
 
     device_token = await app_db.get_or_create_device_token(request.cookies.get(DEVICE_COOKIE))
+    usage_key = _usage_key(request)  # same key as the daily limit; shown on /admin
 
     async def _generate():
         t0 = time.monotonic()
@@ -531,6 +622,7 @@ async def fpl_ask(request: Request, body: AskRequest) -> StreamingResponse:
                 "ask.start",
                 question=body.question,
                 fpl_team_id=body.fpl_team_id,
+                user=usage_key,
             )
 
             history = [{"role": m.role, "content": m.content} for m in body.history]

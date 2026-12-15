@@ -8,11 +8,18 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    version: "0.112.0",
+    version: "0.113.0",
     date: "15 Dec 2026",
     changed: [
       "Gaffer now finds your mini-leagues from your Team ID, so you can ask \"How am I doing against my rivals?\" without looking up a league ID first.",
       "Removed the \"Sign in with Google\" button. It never worked, and Gaffer doesn't need an account: your chats and Team ID stay in this browser as before.",
+    ],
+  },
+  {
+    version: "0.112.0",
+    date: "15 Dec 2026",
+    added: [
+      "Internal: the admin page now shows questions per day, web-search spend, cost per question and the heaviest users. No change to how Gaffer behaves.",
     ],
   },
   {

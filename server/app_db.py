@@ -2,7 +2,7 @@
 DB access for the app-owned tables (device_tokens, conversations, chat_messages,
 daily_question_counts) via the gaffer_app role (DATABASE_APP_URL) — kept separate from
 the read-only FPL data pool in server/tools/db.py. The users table is still in the
-schema but nothing writes it since Google sign-in was removed (v0.112.0).
+schema but nothing writes it since Google sign-in was removed (v0.113.0).
 """
 
 import secrets

@@ -61,7 +61,7 @@ React + TypeScript + Vite single-page app. Routes (`ui/src/main.tsx`): `/` landi
 - `api.ts` — all network calls. `/fpl/ask` is read as a Server-Sent Events stream
   (`status`, `chunk`, `done`, `error` events).
 - `storage.ts` — `localStorage` is the only store the UI reads for chats, the active chat
-  and the FPL team ID. There are no accounts (Google sign-in was removed in v0.112.0).
+  and the FPL team ID. There are no accounts (Google sign-in was removed in v0.113.0).
 - `releases.ts` — the in-app "What's new" changelog, updated on every PR.
 - Theme: warm-black palette with one gold accent, defined as CSS custom properties in `index.css`; line icons in `icons.tsx` (no icon dependency).
 - Player names in answers are wrapped by the model as `[[Name]]` and rendered as hoverable
@@ -180,7 +180,7 @@ Key mechanics:
 | Tables | `seasons`, `teams`, `players`, `gameweeks`, `fixtures`, `gw_player_stats`, `job_runs`, view `player_xpts` | `users`, `device_tokens`, `conversations`, `chat_messages`, `daily_question_counts` |
 | Written by | ETL (`gaffer_etl`) | API (`gaffer_app`) |
 | Readable by Claude | yes, via SQL | **no** |
-| Contains PII | no | yes (chats; `users` holds no rows written since v0.112.0) |
+| Contains PII | no | yes (chats; `users` holds no rows written since v0.113.0) |
 
 Historical depth is deliberately asymmetric: **per-fixture rows exist only for the current
 season**. Past seasons are season-level totals from FPL's `history_past`. Questions about
@@ -211,7 +211,7 @@ must remain a superset of the MCP package's schema.
 
 ## 6. Identity
 
-There are no accounts. Google sign-in was removed in v0.112.0 (the OAuth app was never set
+There are no accounts. Google sign-in was removed in v0.113.0 (the OAuth app was never set
 up, so it never worked in production). The `users` table and the `user_id` columns are left
 in the schema so no data migration is needed; nothing writes them.
 
@@ -359,7 +359,7 @@ live data, with caveats in the tool output.
 
 ### D11. Anonymous only, no accounts
 - **Why:** no sign-up friction for a first question. Google sign-in was built but the
-  OAuth app was never created, so it was removed in v0.112.0 rather than kept half-working.
+  OAuth app was never created, so it was removed in v0.113.0 rather than kept half-working.
 - **Trade-offs:** history and the team ID live in one browser's `localStorage`; clearing it
   or switching device loses them. Everyone shares the per-IP daily allowance.
 
