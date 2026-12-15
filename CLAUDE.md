@@ -135,7 +135,7 @@ Schema laid down in `db/migrations/002_auth_tables.sql` (also appended to `db/sc
 Ordered roughly by effort-to-value. Not commitments — pick, then build as its own PR.
 - **Planned / half-built**: Google OAuth app + `public_base_url` (sign-in is non-functional in prod without them); BYOK encrypted API-key storage (Phase 3, see Auth); World Cup 2026 tools (`server/tools/` is FPL-only today).
 - **New features**: injury/availability alerts for signed-in users (FPL `news` + `chance_of_playing_next_round`); multi-GW transfer planner with hit-cost; shareable read-only conversation links; paid tier raising `daily_question_limit` (`count_question` would need to read a plan).
-- **Quality / ops**: web-search spend and per-user question counts in `/admin`; measure eval noise (`--repeats 5`) and gate CI on the eval for answer-affecting PRs; fix `get_my_fpl_team`'s `my_leagues` filter (keeps `league_type == "c"`, but real private leagues are `"x"`, so it is always empty — the eval's `league-mini-league-implicit` fails on it); run UI lint (`npx eslint .`) in CI.
+- **Quality / ops**: measure eval noise (`--repeats 5`) and gate CI on the eval for answer-affecting PRs; fix `get_my_fpl_team`'s `my_leagues` filter (keeps `league_type == "c"`, but real private leagues are `"x"`, so it is always empty — the eval's `league-mini-league-implicit` fails on it); run UI lint (`npx eslint .`) in CI.
 
 ## Eval suite (`eval/`)
 Measures answer quality: questions in `eval/questions.yaml` run through the real app in-process against a frozen world, graded in code. Design and decisions: `eval/README.md`.
@@ -144,6 +144,9 @@ Measures answer quality: questions in `eval/questions.yaml` run through the real
 - **No temperature**: `anthropic` 2.x (API `2026-10-21`) rejects `temperature`, so answers vary run to run; measure noise with `--repeats` before trusting a single flip.
 - **Answer keys are computed** from the snapshot in `eval/keys.py` — never type an expected answer into `questions.yaml`.
 - **`db/schema.sql` creates `pg_trgm` after the index that needs it** (works in prod only because the extension already exists); `build_db.py` creates the extension first.
+
+## Admin usage stats
+`/admin` reads CloudWatch Logs Insights, not Postgres: `/admin/dashboard` (totals for 1h/24h/7d) and `/admin/usage` (per UTC day + top 20 askers). Cost is estimated from `claude.tokens` (tokens + `web_searches`) at the list prices in `main._TOKEN_PRICE` / `_WEB_SEARCH_PRICE` — update them when `claude_client._MODEL` changes. Top askers group `ask.start` by its `user` field (the daily-limit key from `_usage_key`), which only exists from v0.112.0 on. Insights names a `by bin(1d)` column `bin(1d)`; read it by that name.
 
 ## Streaming / X-Ray gotcha
 The FastAPI middleware ends the X-Ray segment as soon as `StreamingResponse` is returned — **before** the async generator starts yielding SSE events. Never put `xray_recorder.in_subsegment()` calls inside `_generate()` — they throw "Already ended segment" errors.

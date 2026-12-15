@@ -288,3 +288,43 @@
   .admin-jobs-header { display: none; }
   .admin-jobs-row { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; }
 }
+
+/* ── Usage tables ───────────────────────────────────────────────────────── */
+.admin-table {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 8px);
+  overflow: hidden;
+}
+.admin-table__row {
+  display: grid;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  font-size: 13px;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+.admin-table__row:last-child { border-bottom: none; }
+.admin-table__row--head {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.admin-usage-row { grid-template-columns: 110px 90px 110px 90px 1fr; }
+.admin-users-row { grid-template-columns: 1fr 120px 90px; }
+.admin-num { font-variant-numeric: tabular-nums; }
+.admin-bar {
+  height: 6px;
+  background: var(--bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.admin-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+@media (max-width: 640px) {
+  .admin-usage-row { grid-template-columns: 1fr 1fr 1fr 1fr; }
+  .admin-usage-row > :nth-child(5) { display: none; }
+}

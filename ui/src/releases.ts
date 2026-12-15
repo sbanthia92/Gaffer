@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.112.0",
+    date: "15 Dec 2026",
+    added: [
+      "Internal: the admin page now shows questions per day, web-search spend, cost per question and the heaviest users. No change to how Gaffer behaves.",
+    ],
+  },
+  {
     version: "0.111.0",
     date: "20 Nov 2026",
     added: [
