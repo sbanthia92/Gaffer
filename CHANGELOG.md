@@ -2,6 +2,17 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.112.0] — 2026-12-15
+
+### Added
+- **Usage and spend on `/admin`.** Every question is billed to the owner's Anthropic key, but the dashboard only showed token totals and a cost that left out web search. Now:
+  - The dashboard adds web searches, their cost ($10 per 1,000, already logged as `web_searches` on `claude.tokens`), a total that includes them, and cost per question.
+  - New `GET /admin/usage?days=14` (same admin password): questions, web searches and estimated cost per UTC day, and the 20 heaviest askers with their FPL team ID. Shown as two tables on the admin page.
+- `ask.start` now logs `user` — the same key the daily limit uses (`user:<id>`, or a salted hash of the IP; no raw IP). The top-askers table only covers questions from this release on; the per-day figures cover all history CloudWatch keeps.
+
+### Notes
+- Costs are estimates from list prices in `server/main.py` (`_TOKEN_PRICE`, `_WEB_SEARCH_PRICE`) for Sonnet 4.6. Update them if `claude_client._MODEL` changes.
+
 ## [0.111.0] — 2026-11-20
 
 ### Added
