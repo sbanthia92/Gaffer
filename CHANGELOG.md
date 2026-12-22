@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.118.0] — 2026-12-22
+
+### Changed
+- **Black and orange theme.** The navy colour tokens in `ui/src/index.css` become neutral black and grey (`--bg` is `#0a0a0a`); the orange accent, font and radii stay. Matches Shubham's other sites (shared Style-guide), where navy is now kept for Five-a-Side Link only. `ui/public/og.png` is redrawn in the new colours. No behaviour change.
+
 ## [0.117.0] — 2026-12-22
 
 ### Changed
