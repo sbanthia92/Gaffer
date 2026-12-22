@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.118.0",
+    date: "22 Dec 2026",
+    changed: [
+      "New colours: black and orange instead of navy. Nothing about how Gaffer works has changed.",
+    ],
+  },
+  {
     version: "0.117.0",
     date: "22 Dec 2026",
     changed: [

@@ -8,19 +8,19 @@
   --sans: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SF Mono', Consolas, monospace;
 
-  /* Navy palette, same tokens as the shared Style-guide */
-  --bg: #0b1530;
-  --bg-sidebar: #0e1a3a;
-  --surface: #14224a;
-  --surface-2: #101c3d;
-  --line: #22305a;
-  --line-strong: #2b3b5e;
-  --text: #f2f4f8;
-  --text-muted: #9aa6bf;
+  /* Black palette, same tokens as the shared Style-guide */
+  --bg: #0a0a0a;
+  --bg-sidebar: #0d0d0d;
+  --surface: #161616;
+  --surface-2: #101010;
+  --line: #262626;
+  --line-strong: #3a3a3a;
+  --text: #f5f5f5;
+  --text-muted: #a3a3a3;
   --accent: #ff8a3d;
-  --accent-ink: #0b1530;
+  --accent-ink: #0a0a0a;
   --accent-dim: rgba(255, 138, 61, 0.12);
-  --bubble: #22305a;
+  --bubble: #262626;
   --danger: #f0735c;
   --ok: #6cc08b;
   --info: #7aa7e0;
