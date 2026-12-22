@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.117.0] — 2026-12-22
+
+### Changed
+- **Navy and orange theme.** The colour tokens in `ui/src/index.css` move from warm-black and gold to navy (`#0b1530`) and orange (`#ff8a3d`), the font from Inter to Space Grotesk, and `--radius` from 10px to 14px, to match Shubham's other sites (shared Style-guide). `ui/public/og.png` is redrawn in the new colours. No behaviour change.
+
 ## [0.116.0] — 2026-12-22
 
 ### Added
