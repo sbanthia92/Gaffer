@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.116.0",
+    date: "22 Dec 2026",
+    added: [
+      "Links to The Gaffer now show a preview image and description when you share them.",
+    ],
+  },
+  {
     version: "0.115.0",
     date: "15 Dec 2026",
     added: [

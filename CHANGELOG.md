@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.116.0] — 2026-12-22
+
+### Added
+- **Link preview.** Sharing the-gaffer.io on LinkedIn, X, Slack or iMessage now shows an image, title and description; before, the page had only a `<title>`. Adds a meta description, Open Graph and Twitter card tags to `ui/index.html`, and the image `ui/public/og.png` (1200x630).
+
 ## [0.115.0] — 2026-12-15
 
 ### Fixed
