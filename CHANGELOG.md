@@ -2,6 +2,14 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.119.0] — 2026-12-26
+
+### Changed
+- **README rewritten to match the app.** It still described Pinecone, text-to-SQL, API-Sports odds and a V1/V2 switch, all long gone. The matching item is removed from the known gaps in `docs/ARCHITECTURE.md`.
+
+### Fixed
+- **`.env.example` works when copied as is.** The blank `FPL_TEAM_ID=` line stopped the server from starting (when set, it must be a number), so the line is gone. The setting is optional and still works if you add it with a value; the UI sends its own team ID. The two unused `PINECONE_` lines are removed too.
+
 ## [0.118.0] — 2026-12-22
 
 ### Changed

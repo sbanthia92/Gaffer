@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.119.0",
+    date: "26 Dec 2026",
+    changed: [
+      "Rewrote the project's README on GitHub to match the app today. Nothing about how Gaffer works has changed.",
+    ],
+  },
+  {
     version: "0.118.0",
     date: "22 Dec 2026",
     changed: [
