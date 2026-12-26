@@ -405,28 +405,26 @@ transfer rules.
 ## 12. Known gaps and risks
 
 1. **Single point of failure** (D1). Restoring from backup is manual and untested here.
-2. **`README.md` is out of date.** It still describes Pinecone, V1, odds/API-Sports and a
-   V2 flag, none of which exist now. This document supersedes it.
-3. **X-Ray appears unwired.** The daemon is installed and `aws-xray-sdk` is a dependency, and
+2. **X-Ray appears unwired.** The daemon is installed and `aws-xray-sdk` is a dependency, and
    `CLAUDE.md` / `REVIEW.md` discuss an X-Ray middleware, but no `xray_recorder` use exists
    in the Python code. Either instrument it or remove the daemon and dependency.
-4. **nginx timeout mismatch.** `CLAUDE.md` says `proxy_read_timeout 300s`; the checked-in
+3. **nginx timeout mismatch.** `CLAUDE.md` says `proxy_read_timeout 300s`; the checked-in
    config says 200 s. The live file (changed by certbot) may differ **(unverified)**.
-5. **Row caps differ:** the in-app executor caps at 50, the MCP tool at 100.
-6. **Per-worker caches** mean each uvicorn worker fetches the FPL bootstrap separately.
-7. **UI lint is not in CI** and the UI has no tests.
-8. **No staging environment.** The eval (`eval/`) runs in-process against a frozen snapshot,
+4. **Row caps differ:** the in-app executor caps at 50, the MCP tool at 100.
+5. **Per-worker caches** mean each uvicorn worker fetches the FPL bootstrap separately.
+6. **UI lint is not in CI** and the UI has no tests.
+7. **No staging environment.** The eval (`eval/`) runs in-process against a frozen snapshot,
    so nothing exercises a deployed instance end to end.
-9. **Cost visibility:** token and web-search counts are logged but spend is not on the admin
+8. **Cost visibility:** token and web-search counts are logged but spend is not on the admin
     dashboard.
-10. **Fail-open paths** (daily limit, chat persistence) are intentional but mean
+9. **Fail-open paths** (daily limit, chat persistence) are intentional but mean
     failures are visible only in logs.
-11. **No dependency pinning** (`fastapi>=`), so CI can resolve different versions than a
+10. **No dependency pinning** (`fastapi>=`), so CI can resolve different versions than a
     local environment; this has already caused one CI-only test failure.
-12. **`/admin` fails open.** If `ADMIN_PASSWORD` is ever missing from Secrets Manager in
+11. **`/admin` fails open.** If `ADMIN_PASSWORD` is ever missing from Secrets Manager in
     production, the dashboard and job status pages are publicly readable. It should fail
     closed when `ENVIRONMENT=production`.
-13. **`db/schema.sql` orders `pg_trgm` after the index that uses it,** so it fails on a fresh
+12. **`db/schema.sql` orders `pg_trgm` after the index that uses it,** so it fails on a fresh
     database; production works only because the extension already existed.
 
 ## 13. Where to change what
