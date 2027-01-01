@@ -1,8 +1,10 @@
 name: Publish shutdown page
 
-# Publishes shutdown/ to GitHub Pages. Run by hand only: merging never publishes it, and
-# the-gaffer.io keeps pointing at EC2 until its DNS is changed.
+# Publishes shutdown/ to GitHub Pages, which serves the-gaffer.io.
 on:
+  push:
+    branches: [main]
+    paths: [shutdown/**]
   workflow_dispatch:
 
 permissions:
