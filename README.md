@@ -2,7 +2,7 @@
 
 An AI analyst for Fantasy Premier League. Ask about your squad and get a clear verdict backed by live data.
 
-**Live at [the-gaffer.io](https://the-gaffer.io)**. Free, no sign-in, 5 questions a day.
+**The website has shut down.** Its live FPL data and planners live on in [fpl-context-mcp](https://github.com/sbanthia92/fpl-context-mcp), a free add-on for ChatGPT, Claude and other AI apps.
 
 ## What it does
 
@@ -50,6 +50,6 @@ To check answer quality with real questions, see [eval/README.md](eval/README.md
 
 ## Deploy
 
-Merging to `main` deploys to EC2 through GitHub Actions. Server setup scripts are in `scripts/`, and infrastructure is in `terraform/`.
+The `CD` workflow deploys to EC2, by hand only. Merging a change in `shutdown/` publishes the shutdown page to GitHub Pages. Server setup scripts are in `scripts/`, and infrastructure is in `terraform/`.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed.

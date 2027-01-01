@@ -2,6 +2,13 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.125.0] — 2027-01-01
+
+### Changed
+- **Merges no longer deploy to EC2.** the-gaffer.io now serves the shutdown page from GitHub Pages, so CD runs by hand only, and a change in `shutdown/` publishes itself on merge.
+- The shutdown page says the MCP has the transfer planner, chip planner and mini-league rival analysis, which fpl-context-mcp 0.13.0 added.
+- README no longer says the site is live.
+
 ## [0.124.0] — 2027-01-01
 
 ### Changed

@@ -1,8 +1,8 @@
 name: CD
 
+# By hand only: the-gaffer.io now shows the shutdown page (shutdown-page.yml), so merges must not
+# deploy to the old EC2 server.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
