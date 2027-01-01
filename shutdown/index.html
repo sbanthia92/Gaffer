@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Gaffer has shut down</title>
-    <meta name="description" content="The Gaffer website has shut down. You can still get live Fantasy Premier League data inside your own AI app with fpl-context-mcp." />
+    <meta name="description" content="The Gaffer website has shut down. You can still get live Fantasy Premier League data in ChatGPT, Claude or an AI agent of your choice with fpl-context-mcp." />
     <link rel="icon" type="image/png" href="/logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -42,6 +42,9 @@
       a.button { padding: 12px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--text); font-weight: 600; text-decoration: none; }
       a.button:hover { border-color: var(--text-muted); }
       a.primary, a.primary:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+      .note { margin: 24px 0 0; font-size: 15px; }
+      .note a { color: var(--text); }
+      code { color: var(--text); font-size: 0.95em; white-space: nowrap; }
       a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     </style>
   </head>
@@ -51,14 +54,20 @@
       <h1>We’ve had to shut down</h1>
       <p>The Gaffer website is no longer running. Thank you to everyone who used it.</p>
       <p>
-        You can still ask about your Fantasy Premier League team in your own AI app.
-        <strong>fpl-context-mcp</strong> is a free add-on that gives apps like Claude Desktop and
-        Cursor live FPL data: squads, fixtures, player stats, price changes and injuries.
+        You can still ask about your Fantasy Premier League team in ChatGPT, Claude or an AI agent
+        of your choice. <strong>fpl-context-mcp</strong> is a free add-on that gives them live FPL
+        data: squads, fixtures, player stats, price changes and injuries.
       </p>
       <div class="actions">
         <a class="button primary" href="https://github.com/sbanthia92/fpl-context-mcp">Get the free add-on</a>
         <a class="button" href="https://github.com/sbanthia92/fpl-context-mcp#registering-with-claude-desktop">Set it up in Claude</a>
+        <a class="button" href="https://learn.chatgpt.com/docs/extend/mcp">Set it up in ChatGPT</a>
       </div>
+      <p class="note">
+        For ChatGPT and Claude, use the desktop app. You also need
+        <a href="https://docs.astral.sh/uv/">uv</a>, a free tool that runs the add-on. In ChatGPT,
+        add a STDIO server with the command <code>uvx fpl-context-mcp</code>.
+      </p>
     </main>
   </body>
 </html>
