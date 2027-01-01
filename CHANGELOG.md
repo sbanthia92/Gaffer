@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.123.0] — 2027-01-01
+
+### Changed
+- The shutdown page names ChatGPT and Claude instead of Claude Desktop and Cursor, and adds a ChatGPT setup link and the command to use. Both need the desktop app to run the MCP locally.
+
 ## [0.122.0] — 2027-01-01
 
 ### Added
