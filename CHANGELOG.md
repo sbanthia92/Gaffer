@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.124.0] — 2027-01-01
+
+### Changed
+- The shutdown page's ChatGPT button links to the MCP's own ChatGPT desktop steps instead of OpenAI's general guide.
+
 ## [0.123.0] — 2027-01-01
 
 ### Changed
