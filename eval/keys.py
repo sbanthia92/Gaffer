@@ -218,10 +218,16 @@ def zero_point_starter(world: World) -> str:
 
 
 def price_risers(world: World, n: int = 5) -> list[list[str]]:
-    """Most net transfers in since the deadline — what get_price_changes ranks first."""
+    """Furthest towards a rise at the next update, by FPL's own price predictor."""
+
+    def predicted(p: dict) -> float:
+        # Same fallback as the tool: a player can have no projections yet.
+        nearest = min(p["price_change_projections"] or [], key=lambda x: x["offset"], default={})
+        return float(nearest.get("projected_percent") or p["price_change_percent"] or 0)
+
     ranked = sorted(
-        world.snap.bootstrap["elements"],
-        key=lambda p: (-(p["transfers_in_event"] - p["transfers_out_event"]), p["id"]),
+        (p for p in world.snap.bootstrap["elements"] if p["status"] != "u"),
+        key=lambda p: (-predicted(p), p["id"]),
     )
     return [[p["web_name"]] for p in ranked[:n]]
 

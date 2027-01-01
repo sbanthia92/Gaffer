@@ -1404,24 +1404,70 @@ async def plan_transfers(
     }
 
 
-# Price moves need real volume: below this net transfer count a % of a tiny ownership base
-# is noise, so unnamed rankings skip the player.
+# Only for the fallback ranking (no FPL predictor): below this net transfer count a % of a tiny
+# ownership base is noise, so unnamed rankings skip the player.
 _MIN_NET_TRANSFERS = 10_000
 _PRICE_DATA_MAX_AGE = 300  # transfer counts move fast; refetch rather than use the 1h cache
+
+
+def _as_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _price_prediction(p: dict, next_update: str | None) -> dict:
+    """
+    FPL's own Price Change Predictor for one player, {} when FPL gives no numbers.
+    Percentages are signed (+ rise, - fall); past 100 means a change is expected.
+    """
+    progress = _as_float(p.get("price_change_percent"))
+    projections = p.get("price_change_projections") or []
+    nearest = min(projections, key=lambda x: x.get("offset", 0), default={})
+    predicted = _as_float(nearest.get("projected_percent"))
+    score = predicted if predicted is not None else progress
+    if score is None:
+        return {}
+
+    locked_until = p.get("price_change_locked_until")
+    # Both are UTC ISO timestamps, so they compare as strings.
+    if locked_until and (not next_update or locked_until > next_update):
+        outlook = "locked"
+    elif score > 100:
+        outlook = "rise expected"
+    elif score < -100:
+        outlook = "fall expected"
+    else:
+        outlook = "no change expected at next update"
+    return {
+        "progress_pct": progress,
+        "predicted_pct_at_next_update": predicted,
+        "outlook": outlook,
+        "locked_until": locked_until,
+    }
+
+
+def _prediction_score(entry: dict) -> float:
+    predicted = entry.get("predicted_pct_at_next_update")
+    return predicted if predicted is not None else entry.get("progress_pct") or 0.0
 
 
 async def get_price_changes(
     direction: str = "both", top_n: int = 10, player_names: list[str] | None = None
 ) -> dict:
     """
-    Rank players by transfer pressure behind a price move since the last deadline.
-    FPL's price algorithm is not public, so this is momentum (net transfers, absolute and
-    as a share of owners), not a prediction of exactly who moves tonight.
+    Players closest to a price rise or fall, from FPL's own Price Change Predictor.
+    If FPL stops publishing it, falls back to ranking by transfer momentum (net transfers
+    as a share of owners).
     """
     data = await _get_bootstrap(max_age=_PRICE_DATA_MAX_AGE)
     elements = data.get("elements", [])
     teams = {t["id"]: t["short_name"] for t in data.get("teams", [])}
     total_players = data.get("total_players") or 0
+    config = data.get("game_config") or {}
+    next_update = next(iter((config.get("settings") or {}).get("price_change_deadlines") or []), "")
+    has_predictor = any(_price_prediction(p, next_update) for p in elements)
 
     def summarise(p: dict) -> dict:
         net = (p.get("transfers_in_event") or 0) - (p.get("transfers_out_event") or 0)
@@ -1441,35 +1487,56 @@ async def get_price_changes(
         }
         if owners:
             entry["net_pct_of_owners"] = round(net / owners * 100, 2)
-        return entry
+        return entry | _price_prediction(p, next_update)
 
-    note = (
-        "Net transfers since the last deadline, from FPL's live data. FPL's price "
-        "algorithm is undisclosed and prices change once overnight, so treat this as "
-        "momentum, not a guarantee. Bigger net_transfers and net_pct_of_owners = more "
-        "pressure; a player already moved today (price_change_this_gw != 0) has "
-        "partly released it."
-    )
+    if has_predictor:
+        note = (
+            "progress_pct is FPL's own Price Change Predictor: how far the player is towards "
+            "a rise (+) or fall (-) now. predicted_pct_at_next_update is where FPL expects "
+            "that to be at the next daily price update. Past 100 (or -100) a change is "
+            "expected, not guaranteed: later transfers can still undo it. 'locked' means the "
+            "price can't move at the next update."
+        )
+    else:
+        note = (
+            "FPL is not publishing price predictions right now, so this is only net transfers "
+            "since the last deadline. Treat it as momentum, not a prediction. Bigger "
+            "net_transfers and net_pct_of_owners = more pressure; a player who already moved "
+            "(price_change_this_gw != 0) has partly released it."
+        )
+    base: dict = {"note": note}
+    if has_predictor:
+        base["next_price_update"] = next_update or None
+        base["predictor_last_updated"] = (config.get("status") or {}).get(
+            "price_change_last_updated"
+        )
 
     if player_names:
         found, not_found = [], []
         for name in player_names:
             el = _find_player(elements, name)
             (found if el else not_found).append(summarise(el) if el else name)
-        result: dict = {"players": found, "note": note}
+        result: dict = {"players": found, **base}
         if not_found:
             result["not_found"] = not_found
         return result
 
     movers = [summarise(p) for p in elements if p.get("status") != "u"]
-    movers = [m for m in movers if abs(m["net_transfers"]) >= _MIN_NET_TRANSFERS]
+    if has_predictor:
+        movers = [m for m in movers if m.get("outlook") != "locked"]
+        score = _prediction_score
+    else:
+        movers = [m for m in movers if abs(m["net_transfers"]) >= _MIN_NET_TRANSFERS]
+
+        def score(m: dict) -> float:
+            return m.get("net_pct_of_owners", 0)
 
     def top(rising: bool) -> list[dict]:
-        side = [m for m in movers if (m["net_transfers"] > 0) == rising]
-        side.sort(key=lambda m: abs(m.get("net_pct_of_owners", 0)), reverse=True)
+        side = [m for m in movers if (score(m) > 0 if rising else score(m) < 0)]
+        side.sort(key=lambda m: abs(score(m)), reverse=True)
         return side[:top_n]
 
-    result = {"note": note}
+    result = base
     if direction in ("rise", "both"):
         result["likely_risers"] = top(True)
     if direction in ("fall", "both"):
@@ -2088,12 +2155,13 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_price_changes",
         "description": (
-            "Get FPL price-change momentum: which players have the most net transfers in or "
-            "out since the last deadline (absolute and as a % of owners) and so are most "
-            "likely to rise or fall in price overnight. Call for 'who is about to rise/fall', "
-            "'should I buy X before he rises', or to time a transfer. Pass player_names to "
-            "check specific players (e.g. the user's squad or targets). This is a momentum "
-            "ranking, not a certain prediction — say so, and never state a price move as fact."
+            "Get FPL's own price-change predictions: which players are closest to a price rise "
+            "or fall, their progress towards it now, and FPL's predicted progress at the next "
+            "daily update (past 100% = change expected). Also gives net transfers since the "
+            "last deadline. Call for 'who is about to rise/fall', 'should I buy X before he "
+            "rises', or to time a transfer. Pass player_names to check specific players (e.g. "
+            "the user's squad or targets). A prediction is not a guarantee — say so, and never "
+            "state a future price move as fact."
         ),
         "input_schema": {
             "type": "object",

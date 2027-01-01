@@ -1083,7 +1083,7 @@ def _price_player(pid, name, tin, tout, owned, **extra):
     }
 
 
-async def _run_price_changes(elements, **kwargs):
+async def _run_price_changes(elements, game_config=None, **kwargs):
     from server.tools import fpl as fpl_mod
 
     bootstrap = {
@@ -1091,6 +1091,7 @@ async def _run_price_changes(elements, **kwargs):
         "teams": [{"id": 1, "name": "Arsenal", "short_name": "ARS"}],
         "elements": elements,
         "total_players": 10_000_000,
+        "game_config": game_config or {},
     }
     fpl_mod._bootstrap_cache = None
     with respx.mock:
@@ -1100,8 +1101,71 @@ async def _run_price_changes(elements, **kwargs):
         return await get_price_changes(**kwargs)
 
 
+def _predictor(now, next_update, locked_until=None):
+    """FPL's Price Change Predictor fields; percentages arrive as strings."""
+    return {
+        "price_change_percent": now,
+        "price_change_projections": [
+            {"offset": 1, "projected_percent": "0.0", "likelihood": 1},
+            {"offset": 0, "projected_percent": next_update, "likelihood": 1},
+        ],
+        "price_change_locked_until": locked_until,
+    }
+
+
+_PRICE_CONFIG = {
+    "settings": {"price_change_deadlines": ["2027-01-02T00:00:00Z", "2027-01-03T00:00:00Z"]},
+    "status": {"price_change_last_updated": "2027-01-01T13:20:14.905784Z"},
+}
+
+
 @pytest.mark.asyncio
-async def test_get_price_changes_ranks_by_share_of_owners_and_skips_low_volume():
+async def test_get_price_changes_ranks_by_fpl_predictor():
+    elements = [
+        # Most transfers, but FPL doesn't expect a rise yet
+        _price_player(1, "Popular", 900_000, 0, "10.0", **_predictor("50.0", "90.0")),
+        # Few transfers: the volume floor doesn't apply to FPL's own prediction
+        _price_player(2, "Riser", 500, 0, "0.5", **_predictor("80.0", "120.5")),
+        _price_player(3, "Faller", 0, 500, "0.5", **_predictor("-99.0", "-101.0")),
+        _price_player(4, "Flat", 90_000, 0, "5.0", **_predictor("0.0", "0.0")),
+        _price_player(
+            5, "Locked", 1, 0, "5.0", **_predictor("130.0", "130.0", "2027-01-06T14:30:06.6Z")
+        ),
+        # Lock ends before the next update, so the prediction stands
+        _price_player(
+            6, "Unlocking", 1, 0, "5.0", **_predictor("90.0", "110.0", "2027-01-01T20:00:00.1Z")
+        ),
+        _price_player(7, "Gone", 1, 0, "5.0", status="u", **_predictor("200.0", "200.0")),
+    ]
+    result = await _run_price_changes(elements, game_config=_PRICE_CONFIG)
+
+    assert [(p["name"], p["outlook"]) for p in result["likely_risers"]] == [
+        ("Riser", "rise expected"),
+        ("Unlocking", "rise expected"),
+        ("Popular", "no change expected at next update"),
+    ]
+    assert [(p["name"], p["outlook"]) for p in result["likely_fallers"]] == [
+        ("Faller", "fall expected")
+    ]
+    assert result["likely_risers"][0]["progress_pct"] == 80.0
+    assert result["likely_risers"][0]["predicted_pct_at_next_update"] == 120.5
+    assert result["next_price_update"] == "2027-01-02T00:00:00Z"
+    assert result["predictor_last_updated"] == "2027-01-01T13:20:14.905784Z"
+
+    named = await _run_price_changes(elements, game_config=_PRICE_CONFIG, player_names=["Locked"])
+    assert named["players"][0]["outlook"] == "locked"
+
+
+@pytest.mark.asyncio
+async def test_get_price_changes_uses_current_progress_without_projections():
+    player = _price_player(1, "Calibrating", 1, 0, "5.0", price_change_percent="101.0")
+    result = await _run_price_changes([player])
+    assert result["likely_risers"][0]["outlook"] == "rise expected"
+    assert result["likely_risers"][0]["predicted_pct_at_next_update"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_price_changes_falls_back_to_momentum_without_predictor():
     elements = [
         # 100k net on 10% owners (1M) = 10%
         _price_player(1, "Big", 150_000, 50_000, "10.0"),
@@ -1120,6 +1184,8 @@ async def test_get_price_changes_ranks_by_share_of_owners_and_skips_low_volume()
     assert [p["name"] for p in result["likely_fallers"]] == ["Dumped"]
     assert result["likely_risers"][0]["net_pct_of_owners"] == 10.0
     assert result["likely_fallers"][0]["net_pct_of_owners"] == -20.0
+    assert "not publishing price predictions" in result["note"]
+    assert "outlook" not in result["likely_risers"][0]
 
 
 @pytest.mark.asyncio

@@ -342,12 +342,14 @@ Each entry: what we chose, why, what it costs, and when to revisit.
   have live backing (see D13).
 
 ### D9. Heuristic planners instead of "predictions"
-`plan_chips`, `plan_transfers`, `get_price_changes` and `analyse_mini_league` return
-transparent scores from live data, with caveats in the tool output.
-- **Why:** FPL's price algorithm is undisclosed, chip value depends on future squad
+`plan_chips`, `plan_transfers` and `analyse_mini_league` return transparent scores from live
+data, with caveats in the tool output. `get_price_changes` relays FPL's own Price Change
+Predictor (in the bootstrap since 2026/27) instead of guessing, and only falls back to a
+net-transfers ranking if FPL stops sending it.
+- **Why:** chip value depends on future squad
   changes, and points projections a few weeks out are noisy. A clearly labelled heuristic is honest; a confident prediction would not be.
-- **Trade-off:** less impressive answers. Without stored history there are no trends and no
-  "progress to threshold" (the hourly snapshot overwrites the `players` row).
+- **Trade-off:** less impressive answers. Without stored history there are no price or
+  transfer trends (the hourly snapshot overwrites the `players` row).
 - **`plan_transfers` in particular:** it times a small pool of moves exactly (every subset
   per gameweek, tracking banked free transfers) rather than searching all squads, and
   demands a 2-point margin before planning a hit, so noise doesn't buy -4s. It puts no

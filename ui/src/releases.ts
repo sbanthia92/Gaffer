@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.120.0",
+    date: "1 Jan 2027",
+    changed: [
+      "Price questions now use FPL's own price predictor. Ask who is about to rise or fall, and Gaffer shows how close each player is and what FPL expects at the next update.",
+    ],
+  },
+  {
     version: "0.119.0",
     date: "26 Dec 2026",
     changed: [

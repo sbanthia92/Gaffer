@@ -86,7 +86,7 @@ const MORE_FEATURES = [
   {
     icon: "tag",
     title: "Price-change watch",
-    desc: "Shows which players have the most transfers in or out since the deadline. A guide to likely price moves, not a prediction: FPL doesn't publish its formula.",
+    desc: "Shows who is closest to a price rise or fall, using FPL's own price predictor. A guide, not a guarantee: late transfers can still change it.",
   },
   {
     icon: "target",

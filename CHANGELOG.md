@@ -2,6 +2,13 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.120.0] — 2027-01-01
+
+### Changed
+- **`get_price_changes` uses FPL's own Price Change Predictor.** It only ranked players by net transfers, because FPL's price algorithm used to be unpublished. Since 2026/27 FPL sends each player's progress towards a rise or fall and its prediction for the next daily update, so the tool now ranks by that and returns `progress_pct`, `predicted_pct_at_next_update`, an `outlook` (rise / fall / no change expected, or locked) and the time of the next update. Net transfers are still included. If FPL stops sending the predictor, the old transfer ranking is used and the tool says so.
+- The landing page's "Price-change watch" card no longer says FPL doesn't publish its formula.
+- The eval's `price-risers` answer key now comes from the predictor too.
+
 ## [0.119.0] — 2026-12-26
 
 ### Changed
