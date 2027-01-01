@@ -70,7 +70,8 @@ React + TypeScript + Vite single-page app. Routes (`ui/src/main.tsx`): `/` landi
 ### 3.2 Edge — nginx (`nginx/gaffer.conf`)
 Serves the built SPA from `/var/www/gaffer` (history-API fallback to `index.html`) and
 proxies `/api/*` to `127.0.0.1:8000`, **stripping the `/api` prefix**. Buffering is off so
-SSE tokens flow immediately. TLS comes from Let's Encrypt via certbot. nginx also supplies
+SSE tokens flow immediately. TLS comes from Let's Encrypt via certbot, renewed by a
+cron job (`scripts/setup_cron.sh`). nginx also supplies
 the client IP (`X-Forwarded-For`, rightmost entry) used for rate limiting.
 
 ### 3.3 API — `server/main.py`

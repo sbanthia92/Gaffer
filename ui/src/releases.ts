@@ -8,6 +8,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: "0.121.0",
+    date: "1 Jan 2027",
+    changed: [
+      "The site's security certificate is now set up to renew by itself, so browsers shouldn't show a \"not secure\" warning again.",
+    ],
+  },
+  {
     version: "0.120.0",
     date: "1 Jan 2027",
     changed: [
