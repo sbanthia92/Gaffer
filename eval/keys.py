@@ -221,8 +221,9 @@ def price_risers(world: World, n: int = 5) -> list[list[str]]:
     """Furthest towards a rise at the next update, by FPL's own price predictor."""
 
     def predicted(p: dict) -> float:
-        nearest = min(p["price_change_projections"], key=lambda x: x["offset"])
-        return float(nearest["projected_percent"])
+        # Same fallback as the tool: a player can have no projections yet.
+        nearest = min(p["price_change_projections"] or [], key=lambda x: x["offset"], default={})
+        return float(nearest.get("projected_percent") or p["price_change_percent"] or 0)
 
     ranked = sorted(
         (p for p in world.snap.bootstrap["elements"] if p["status"] != "u"),
