@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.121.0] — 2027-01-01
+
+### Fixed
+- **The HTTPS certificate now renews by itself.** Nothing in the setup scripts scheduled `certbot renew`, and the certificate expired on 2026-12-29, so browsers warned visitors away. `scripts/setup_cron.sh` now adds a twice-daily renewal job that reloads nginx after a renewal. Deploys don't touch cron, so run `bash scripts/setup_cron.sh` once on the server after merging.
+
 ## [0.120.0] — 2027-01-01
 
 ### Changed

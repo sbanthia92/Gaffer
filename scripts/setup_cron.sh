@@ -8,6 +8,7 @@
 #   :05 every hour — etl_v2 snapshot        (live player stats refresh)
 #   :00 every hour — check_gw_complete      (triggers gw ETL when a GW finishes)
 #   02:15 daily    — backup_db              (pg_dump -> gzip -> S3, 30-day lifecycle)
+#   03:37, 15:37   — certbot renew          (HTTPS certificate; no-op until it is near expiry)
 #
 # Historical backfill (one-time, run manually — one season per day):
 #   .venv/bin/python -m pipeline.etl_v2 --mode=backfill --season=2024
@@ -63,6 +64,13 @@ add_job \
     "cd $APP_DIR && ENVIRONMENT=production $PYTHON -m pipeline.backup_db >> $LOG_DIR/backup_db.log 2>&1" \
     "gaffer db backup (daily)"
 
+# HTTPS certificate — Let's Encrypt certificates last 90 days and the pip install of certbot
+# (setup_ec2.sh) adds no renewal timer of its own. certbot only renews when close to expiry,
+# so most runs do nothing. Full path: cron and sudo may not have /usr/local/bin on PATH.
+add_job \
+    "37 3,15 * * *" \
+    "sudo /usr/local/bin/certbot renew --quiet --deploy-hook 'systemctl reload nginx' >> $LOG_DIR/certbot.log 2>&1" \
+    "gaffer https certificate renewal (twice daily)"
 
 echo "$CRONTAB" | crontab -
 
@@ -74,6 +82,7 @@ echo " Logs:"
 echo "   $LOG_DIR/etl_snapshot.log   — hourly stats sync"
 echo "   $LOG_DIR/etl_gw.log          — GW completion check + gw ETL (hourly)"
 echo "   $LOG_DIR/backup_db.log        — nightly DB backup"
+echo "   $LOG_DIR/certbot.log          — HTTPS certificate renewal (empty = no problems)"
 echo ""
 echo " One-time historical backfill (run one per day):"
 echo "   cd $APP_DIR"
