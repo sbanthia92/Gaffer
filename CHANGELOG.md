@@ -2,6 +2,11 @@
 
 All notable changes to The Gaffer are documented here.
 
+## [0.122.0] — 2027-01-01
+
+### Added
+- **A static shutdown page** (`shutdown/`) that says the site has closed and links to fpl-context-mcp, plus a hand-run workflow that publishes it to GitHub Pages. Merging changes nothing for visitors: the-gaffer.io stays on EC2 until the page is published and the domain's DNS is moved.
+
 ## [0.121.0] — 2027-01-01
 
 ### Fixed
