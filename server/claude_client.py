@@ -54,7 +54,7 @@ _TOOL_LABELS: dict[str, str] = {
     "plan_chips": "Planning your chips…",
     "plan_transfers": "Planning your transfers…",
     "analyse_mini_league": "Comparing you with your league rivals…",
-    "get_price_changes": "Checking price-change momentum…",
+    "get_price_changes": "Checking price predictions…",
     "get_gameweek_schedule": "Loading gameweek schedule…",
     "get_fixtures": "Checking upcoming fixtures…",
     "get_standings": "Fetching league standings…",
@@ -236,7 +236,8 @@ def _build_system_prompt(league: str, fpl_team_id: int | None = None) -> str:
         "- When to play Triple Captain / Bench Boost / Free Hit → plan_chips (live)\n"
         "- Transfers over the next few GWs, roll vs use a transfer, is a hit worth it "
         "→ plan_transfers (live)\n"
-        "- Who is about to rise or fall in price → get_price_changes (live)\n"
+        "- Who is about to rise or fall in price, FPL's price predictions "
+        "→ get_price_changes (live)\n"
         "- Rivals, differentials, captain overlap in a mini-league → analyse_mini_league (live)\n"
         "- Next fixtures → get_fixtures (live)\n"
         "- Expected points for next GW, transfer ranking, start/bench decisions → get_player_xpts\n"
